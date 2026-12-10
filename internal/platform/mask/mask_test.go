@@ -33,9 +33,25 @@ func TestMaskJSONEscaped(t *testing.T) {
 
 func TestMaskJSONHTMLEscaped(t *testing.T) {
 	m := New("a<b>&c")
-	for _, in := range []string{`a<b>&c`, `a<b>&c`} {
+	for _, in := range []string{`a<b>&c`, `a\u003cb\u003e\u0026c`} {
 		if got := m.Apply(in); got != "•••" {
 			t.Errorf("in %q got %q", in, got)
 		}
+	}
+}
+
+func TestMaskOverlappingSecretsLeaveNoFragment(t *testing.T) {
+	if got := New("xab", "abcdef").Apply("xabcdef"); got != "•••" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestMaskNilSafe(t *testing.T) {
+	var nilMasker *Masker
+	if got := nilMasker.Apply("abc"); got != "abc" {
+		t.Fatalf("nil: %q", got)
+	}
+	if got := (&Masker{}).Apply("abc"); got != "abc" {
+		t.Fatalf("zero: %q", got)
 	}
 }

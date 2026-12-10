@@ -49,7 +49,7 @@ func TestFormatMasksBody(t *testing.T) {
 }
 
 func TestFormatTruncatesOnRuneBoundary(t *testing.T) {
-	body := []byte(strings.Repeat("é", 4500))
+	body := []byte("a" + strings.Repeat("é", 4500))
 	out := Format(resp(200, body, http.Header{}), Meta{Method: "GET", Path: "/"}, mask.New())
 	if !utf8.ValidString(out) || !strings.Contains(out, "truncado, 8.8 KB no total") {
 		t.Fatalf("out tail %q", out[len(out)-80:])
@@ -78,6 +78,33 @@ func TestFormatRedirectBlocked(t *testing.T) {
 	r.RedirectBlocked = true
 	out := Format(r, Meta{Method: "GET", Path: "/"}, mask.New())
 	if !strings.Contains(out, "redirect para outro host não seguido (a request carrega credenciais)") {
+		t.Fatalf("out %q", out)
+	}
+}
+
+func TestFormatMasksSecretStraddlingTruncation(t *testing.T) {
+	body := []byte(strings.Repeat("a", 8188) + "tok-SECRET" + "zzz")
+	out := Format(resp(200, body, http.Header{}), Meta{Method: "GET", Path: "/"}, mask.New("tok-SECRET"))
+	if strings.Contains(out, "tok-") || strings.Contains(out, "SECRET") {
+		t.Fatalf("vazou fragmento: %q", out[len(out)-80:])
+	}
+}
+
+func TestFormatUnknownStatusHasNoDoubleSpace(t *testing.T) {
+	r := &httpexec.Response{Status: 599, Header: http.Header{}, Duration: time.Millisecond}
+	first := strings.SplitN(Format(r, Meta{Method: "GET", Path: "/"}, mask.New()), "\n", 2)[0]
+	if first != "GET / → 599 (1ms) [env: —]" {
+		t.Fatalf("first %q", first)
+	}
+}
+
+func TestFormatHeadersSortedByName(t *testing.T) {
+	h := http.Header{}
+	h.Set("X-Request-Id", "1")
+	h.Set("X-Request-Id-Extra", "2")
+	h.Set("X-Request", "no")
+	out := Format(resp(200, nil, h), Meta{Method: "GET", Path: "/"}, mask.New())
+	if !strings.Contains(out, "headers: x-request-id: 1, x-request-id-extra: 2\n") {
 		t.Fatalf("out %q", out)
 	}
 }

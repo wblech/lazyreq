@@ -25,7 +25,7 @@ type Meta struct {
 //
 //	text := report.Format(resp, report.Meta{Method: "GET", Path: "/v1/x"}, masker)
 func Format(r *httpexec.Response, meta Meta, m *mask.Masker) string {
-	lines := []string{statusLine(r, meta), "headers: " + headerLine(r.Header, meta.Verbose), bodyLine(r.Body)}
+	lines := []string{statusLine(r, meta), "headers: " + headerLine(r.Header, meta.Verbose), bodyLine(r.Body, m)}
 	if r.RedirectBlocked {
 		lines = append(lines, "redirect para outro host não seguido (a request carrega credenciais)")
 	}
@@ -44,19 +44,28 @@ func statusLine(r *httpexec.Response, meta Meta) string {
 	if rem := r.Duration % 1e6; rem >= 5e5 {
 		ms++
 	}
-	return fmt.Sprintf("%s %s → %d %s (%dms) [env: %s]", meta.Method, meta.Path, r.Status, http.StatusText(r.Status), ms, env)
+	text := r.StatusText
+	if text == "" {
+		text = http.StatusText(r.Status)
+	}
+	status := strings.TrimSpace(fmt.Sprintf("%d %s", r.Status, text))
+	return fmt.Sprintf("%s %s → %s (%dms) [env: %s]", meta.Method, meta.Path, status, ms, env)
 }
 
-// headerLine lists the relevant headers alphabetically (all when verbose).
+// headerLine lists the relevant headers sorted by name (all when verbose).
 func headerLine(h http.Header, verbose bool) string {
-	var parts []string
-	for name, vals := range h {
+	var names []string
+	for name := range h {
 		lower := strings.ToLower(name)
 		if verbose || relevantHeader(lower) {
-			parts = append(parts, lower+": "+strings.Join(vals, ", "))
+			names = append(names, name)
 		}
 	}
-	sort.Strings(parts)
+	sort.Slice(names, func(i, j int) bool { return strings.ToLower(names[i]) < strings.ToLower(names[j]) })
+	parts := make([]string, 0, len(names))
+	for _, name := range names {
+		parts = append(parts, strings.ToLower(name)+": "+strings.Join(h[name], ", "))
+	}
 	return strings.Join(parts, ", ")
 }
 
@@ -72,21 +81,33 @@ func relevantHeader(lower string) bool {
 	return false
 }
 
-func bodyLine(body []byte) string {
+// bodyLine masks the body BEFORE truncating, so a secret straddling the cut
+// cannot leak a fragment. The size label uses the original length.
+func bodyLine(body []byte, m *mask.Masker) string {
 	if len(body) == 0 {
 		return "body: (vazio)"
 	}
 	if !utf8.Valid(body) {
 		return fmt.Sprintf("body: (binário, %d bytes)", len(body))
 	}
+	text := m.Apply(string(body))
+	label := sizeLabel(len(body))
 	if len(body) <= maxBodyBytes {
-		return fmt.Sprintf("body (%s): %s", sizeLabel(len(body)), body)
+		return fmt.Sprintf("body (%s): %s", label, text)
 	}
-	cut := maxBodyBytes
-	for cut > 0 && !utf8.RuneStart(body[cut]) {
+	return fmt.Sprintf("body (%s): %s\n… (truncado, %s no total)", label, cutOnRune(text, maxBodyBytes), label)
+}
+
+// cutOnRune shortens s to at most limit bytes at a valid rune boundary.
+func cutOnRune(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
-	return fmt.Sprintf("body (%s): %s\n… (truncado, %s no total)", sizeLabel(len(body)), body[:cut], sizeLabel(len(body)))
+	return s[:cut]
 }
 
 func sizeLabel(n int) string {

@@ -13,29 +13,74 @@ const placeholder = "•••"
 
 // Masker replaces known secret values (and their JSON-escaped forms) in text.
 type Masker struct {
-	replacer *strings.Replacer
+	forms []string
 }
 
-// New builds a Masker for the given values. Empty values are ignored and the
-// longest forms are replaced first, so "Bearer tok" wins over "tok".
+// span is a half-open byte interval [start, end) of a secret occurrence.
+type span struct{ start, end int }
+
+// New builds a Masker for the given values. Empty values are ignored.
+// Overlapping or adjacent occurrences collapse into a single placeholder, so
+// no fragment of a secret survives.
 //
 //	m := mask.New("tok-123")
 //	m.Apply("x tok-123") // "x •••"
 func New(values ...string) *Masker {
-	forms := collectForms(values)
-	sort.SliceStable(forms, func(i, j int) bool { return len(forms[i]) > len(forms[j]) })
-	pairs := make([]string, 0, len(forms)*2)
-	for _, f := range forms {
-		pairs = append(pairs, f, placeholder)
-	}
-	return &Masker{replacer: strings.NewReplacer(pairs...)}
+	return &Masker{forms: collectForms(values)}
 }
 
-// Apply returns s with every secret form replaced by "•••".
+// Apply returns s with every secret form replaced by "•••". A nil Masker
+// returns s unchanged.
 //
 //	mask.New("abc").Apply("k=abc") // "k=•••"
 func (m *Masker) Apply(s string) string {
-	return m.replacer.Replace(s)
+	if m == nil || len(m.forms) == 0 {
+		return s
+	}
+	spans := mergeSpans(m.findSpans(s))
+	if len(spans) == 0 {
+		return s
+	}
+	var b strings.Builder
+	last := 0
+	for _, sp := range spans {
+		b.WriteString(s[last:sp.start])
+		b.WriteString(placeholder)
+		last = sp.end
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
+// findSpans lists every occurrence (overlapping ones included) of every form.
+func (m *Masker) findSpans(s string) []span {
+	var spans []span
+	for _, f := range m.forms {
+		for from := 0; from < len(s); {
+			idx := strings.Index(s[from:], f)
+			if idx < 0 {
+				break
+			}
+			spans = append(spans, span{from + idx, from + idx + len(f)})
+			from += idx + 1
+		}
+	}
+	return spans
+}
+
+// mergeSpans sorts spans and joins those that overlap or touch.
+func mergeSpans(spans []span) []span {
+	sort.Slice(spans, func(i, j int) bool { return spans[i].start < spans[j].start })
+	var merged []span
+	for _, sp := range spans {
+		n := len(merged)
+		if n > 0 && sp.start <= merged[n-1].end {
+			merged[n-1].end = max(merged[n-1].end, sp.end)
+			continue
+		}
+		merged = append(merged, sp)
+	}
+	return merged
 }
 
 // collectForms returns the unique raw and JSON-escaped forms of all values.
@@ -43,13 +88,7 @@ func collectForms(values []string) []string {
 	seen := map[string]bool{}
 	var forms []string
 	for _, v := range values {
-		if v == "" {
-			continue
-		}
-		plain := jsonForm(v, false)
-		// Go never escapes "/", but other encoders (PHP, Ruby) emit "\/".
-		slashed := strings.ReplaceAll(plain, "/", `\/`)
-		for _, f := range []string{v, plain, jsonForm(v, true), slashed} {
+		for _, f := range valueForms(v) {
 			if f == "" || seen[f] {
 				continue
 			}
@@ -58,6 +97,17 @@ func collectForms(values []string) []string {
 		}
 	}
 	return forms
+}
+
+// valueForms lists the raw and JSON-escaped spellings of one value.
+func valueForms(v string) []string {
+	if v == "" {
+		return nil
+	}
+	plain := jsonForm(v, false)
+	// Go never escapes "/", but other encoders (PHP, Ruby) emit "\/".
+	slashed := strings.ReplaceAll(plain, "/", `\/`)
+	return []string{v, plain, jsonForm(v, true), slashed}
 }
 
 // jsonForm is the JSON string encoding of v without the surrounding quotes.

@@ -73,7 +73,7 @@ func redirectPolicy(o Outgoing, blocked *bool) func(*http.Request, []*http.Reque
 		if len(via) > maxRedirects {
 			return &TooManyRedirectsError{Count: len(via)}
 		}
-		if o.BlockCrossHostRedirect && req.URL.Host != via[0].URL.Host {
+		if o.BlockCrossHostRedirect && changesOrigin(req, via[0]) {
 			*blocked = true
 			return http.ErrUseLastResponse
 		}
@@ -88,4 +88,9 @@ func rootError(err error) error {
 		return tooMany
 	}
 	return err
+}
+
+// changesOrigin reports a different host:port or scheme (e.g. https -> http).
+func changesOrigin(next, original *http.Request) bool {
+	return next.URL.Host != original.URL.Host || next.URL.Scheme != original.URL.Scheme
 }

@@ -108,3 +108,14 @@ func TestTimeout(t *testing.T) {
 		t.Fatal("esperava erro de timeout")
 	}
 }
+
+func TestChangesOriginOnSchemeChange(t *testing.T) {
+	https, _ := http.NewRequest(http.MethodGet, "https://api.example.com/a", nil)
+	httpReq, _ := http.NewRequest(http.MethodGet, "http://api.example.com/a", nil)
+	if !changesOrigin(httpReq, https) {
+		t.Fatal("https -> http no mesmo host deve contar como mudança de origem")
+	}
+	if changesOrigin(https, https) {
+		t.Fatal("mesma origem não deve bloquear")
+	}
+}
