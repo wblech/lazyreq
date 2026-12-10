@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/runes"
 	"golang.org/x/text/transform"
@@ -42,4 +43,18 @@ func FirstSentence(s string) string {
 		}
 	}
 	return strings.TrimSpace(s[:end])
+}
+
+// CutOnRune shortens s to at most limit bytes without splitting a UTF-8
+// rune, so the result is still valid text.
+// Example: CutOnRune("aé", 2) == "a".
+func CutOnRune(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }

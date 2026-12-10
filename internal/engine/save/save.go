@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/wblech/lazyreq/internal/platform/collection"
 	"github.com/wblech/lazyreq/internal/platform/jsonvalue"
@@ -185,21 +184,9 @@ func mapValues(m map[string]string) []string {
 // exampleBody parses the masked body as JSON; anything else (or anything over
 // the limit, whose cut would be invalid JSON) is kept as truncated text.
 func exampleBody(body []byte) jsonvalue.Value {
-	text := cutOnRune(string(body), maxExampleBytes)
+	text := textnorm.CutOnRune(string(body), maxExampleBytes)
 	if v, err := jsonvalue.Parse([]byte(text)); err == nil {
 		return v
 	}
 	return jsonvalue.String(text)
-}
-
-// cutOnRune shortens s to at most limit bytes at a rune boundary.
-func cutOnRune(s string, limit int) string {
-	if len(s) <= limit {
-		return s
-	}
-	cut := limit
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut]
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/wblech/lazyreq/internal/platform/httpexec"
 	"github.com/wblech/lazyreq/internal/platform/mask"
+	"github.com/wblech/lazyreq/internal/platform/textnorm"
 )
 
 // maxBodyBytes is the largest body slice shown.
@@ -95,19 +96,7 @@ func bodyLine(body []byte, m *mask.Masker) string {
 	if len(text) <= maxBodyBytes {
 		return fmt.Sprintf("body (%s): %s", label, text)
 	}
-	return fmt.Sprintf("body (%s): %s\n… (truncado, %s no total)", label, cutOnRune(text, maxBodyBytes), label)
-}
-
-// cutOnRune shortens s to at most limit bytes at a valid rune boundary.
-func cutOnRune(s string, limit int) string {
-	if len(s) <= limit {
-		return s
-	}
-	cut := limit
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut]
+	return fmt.Sprintf("body (%s): %s\n… (truncado, %s no total)", label, textnorm.CutOnRune(text, maxBodyBytes), label)
 }
 
 func sizeLabel(n int) string {
