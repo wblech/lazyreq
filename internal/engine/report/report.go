@@ -92,7 +92,7 @@ func bodyLine(body []byte, m *mask.Masker) string {
 	}
 	text := m.Apply(string(body))
 	label := sizeLabel(len(body))
-	if len(body) <= maxBodyBytes {
+	if len(text) <= maxBodyBytes {
 		return fmt.Sprintf("body (%s): %s", label, text)
 	}
 	return fmt.Sprintf("body (%s): %s\n… (truncado, %s no total)", label, cutOnRune(text, maxBodyBytes), label)

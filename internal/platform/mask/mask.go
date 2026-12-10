@@ -56,14 +56,21 @@ func (m *Masker) Apply(s string) string {
 func (m *Masker) findSpans(s string) []span {
 	var spans []span
 	for _, f := range m.forms {
-		for from := 0; from < len(s); {
-			idx := strings.Index(s[from:], f)
-			if idx < 0 {
-				break
-			}
-			spans = append(spans, span{from + idx, from + idx + len(f)})
-			from += idx + 1
+		spans = append(spans, occurrences(s, f)...)
+	}
+	return spans
+}
+
+// occurrences lists every (possibly overlapping) position of form in s.
+func occurrences(s, form string) []span {
+	var spans []span
+	for from := 0; from < len(s); {
+		idx := strings.Index(s[from:], form)
+		if idx < 0 {
+			break
 		}
+		spans = append(spans, span{from + idx, from + idx + len(form)})
+		from += idx + 1
 	}
 	return spans
 }
@@ -88,13 +95,19 @@ func collectForms(values []string) []string {
 	seen := map[string]bool{}
 	var forms []string
 	for _, v := range values {
-		for _, f := range valueForms(v) {
-			if f == "" || seen[f] {
-				continue
-			}
-			seen[f] = true
-			forms = append(forms, f)
+		forms = appendUnique(forms, seen, valueForms(v))
+	}
+	return forms
+}
+
+// appendUnique adds the non-empty candidates not yet in seen.
+func appendUnique(forms []string, seen map[string]bool, candidates []string) []string {
+	for _, f := range candidates {
+		if f == "" || seen[f] {
+			continue
 		}
+		seen[f] = true
+		forms = append(forms, f)
 	}
 	return forms
 }

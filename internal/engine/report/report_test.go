@@ -108,3 +108,12 @@ func TestFormatHeadersSortedByName(t *testing.T) {
 		t.Fatalf("out %q", out)
 	}
 }
+
+func TestFormatNoTruncationNoticeWhenMaskingShrinksBody(t *testing.T) {
+	secret := strings.Repeat("S", 1000)
+	body := []byte(strings.Repeat("a", 7500) + secret)
+	out := Format(resp(200, body, http.Header{}), Meta{Method: "GET", Path: "/"}, mask.New(secret))
+	if strings.Contains(out, "truncado") || !strings.Contains(out, "body (8.3 KB): ") {
+		t.Fatalf("out tail %q", out[len(out)-60:])
+	}
+}
