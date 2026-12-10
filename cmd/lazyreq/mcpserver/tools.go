@@ -78,7 +78,7 @@ func addTool[In any](srv *mcp.Server, name, description string, fn func(context.
 
 // registerTools adds the seven tools; descriptions come from design §5.7.
 func registerTools(srv *mcp.Server, e *engine.Engine) {
-	addTool(srv, "list", "Lista os requests de uma collection (ou a árvore de todas), uma linha por request.",
+	addTool(srv, "list", "Lista os requests de uma collection, uma linha por request; sem collection e com mais de 50 requests, mostra uma árvore com contagens.",
 		func(_ context.Context, in listInput) (string, error) { return e.List(in.Collection) })
 	addTool(srv, "search", "Busca requests por palavras e devolve os 10 melhores com descrição completa.",
 		func(_ context.Context, in searchInput) (string, error) { return e.Search(in.Query) })

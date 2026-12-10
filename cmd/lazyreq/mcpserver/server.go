@@ -2,6 +2,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -62,7 +63,9 @@ func textTool[In any](fn func(context.Context, In) (string, error)) mcp.ToolHand
 //
 //	v, err := parseOptionalJSON(json.RawMessage(`{"a":1}`)) // v.Get("a")
 func parseOptionalJSON(raw json.RawMessage) (*jsonvalue.Value, error) {
-	if len(raw) == 0 {
+	trimmed := bytes.TrimSpace(raw)
+	// the SDK decodes an explicit JSON null into RawMessage("null"); treat it as absent
+	if len(trimmed) == 0 || string(trimmed) == "null" {
 		return nil, nil
 	}
 	v, err := jsonvalue.Parse(raw)
@@ -72,9 +75,11 @@ func parseOptionalJSON(raw json.RawMessage) (*jsonvalue.Value, error) {
 	return &v, nil
 }
 
+// truncate keeps at most max runes of s, so it never cuts inside a rune.
 func truncate(s string, max int) string {
-	if len(s) <= max {
+	runes := []rune(s)
+	if len(runes) <= max {
 		return s
 	}
-	return s[:max] + "…"
+	return string(runes[:max]) + "…"
 }

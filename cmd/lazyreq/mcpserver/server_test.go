@@ -116,6 +116,9 @@ func TestBodySchemasAcceptAnyJSON(t *testing.T) {
 func TestInstructions(t *testing.T) {
 	s := connect(t)
 	ins := s.InitializeResult().Instructions
+	if ins != instructions {
+		t.Fatalf("instructions = %q, esperava %q", ins, instructions)
+	}
 	mustContain(t, "instructions", ins, "search")
 	mustContain(t, "instructions", ins, "save")
 }
@@ -190,6 +193,11 @@ func TestParseOptionalJSON(t *testing.T) {
 	if v, err := parseOptionalJSON(json.RawMessage("")); v != nil || err != nil {
 		t.Fatalf("vazio => (%v, %v), esperava (nil, nil)", v, err)
 	}
+	for _, in := range []string{"null", " null ", "\n"} {
+		if v, err := parseOptionalJSON(json.RawMessage(in)); v != nil || err != nil {
+			t.Fatalf("%q => (%v, %v), esperava (nil, nil)", in, v, err)
+		}
+	}
 	v, err := parseOptionalJSON(json.RawMessage(`{"a":1}`))
 	if err != nil || v == nil {
 		t.Fatalf(`{"a":1} => (%v, %v)`, v, err)
@@ -197,7 +205,20 @@ func TestParseOptionalJSON(t *testing.T) {
 	if _, ok := v.Get("a"); !ok {
 		t.Fatalf("valor sem a chave a: %+v", v)
 	}
+	if got := truncate("ééé", 2); got != "éé…" {
+		t.Fatalf("truncate cortou fora da fronteira de rune: %q", got)
+	}
 	if _, err := parseOptionalJSON(json.RawMessage("{")); err == nil || !strings.Contains(err.Error(), "JSON inválido") {
 		t.Fatalf(`"{" => erro %v, esperava conter "JSON inválido"`, err)
 	}
+}
+
+func TestRunWithNullBodyPatchKeepsStoredBody(t *testing.T) {
+	s := connect(t)
+	out := mustOK(t, s, "run", map[string]any{
+		"request": "aud/create-audience", "env": "staging",
+		"vars":       map[string]string{"campaign_id": "42"},
+		"body_patch": nil,
+	})
+	mustContain(t, "run", out, "201")
 }
