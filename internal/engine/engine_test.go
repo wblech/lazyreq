@@ -3,9 +3,12 @@ package engine
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/wblech/lazyreq/internal/engine/envselect"
@@ -446,5 +449,41 @@ func TestGetAndRunAgreeOnMissing(t *testing.T) {
 	}
 	if got := strings.Count(text, "= FALTANDO"); got != len(miss.Vars) {
 		t.Fatalf("Get lista %d faltando, Run %d:\n%s", got, len(miss.Vars), text)
+	}
+}
+
+// A human-authored request run through the MCP path (inputs from the AI)
+// must not smuggle a secret in through an override value.
+func TestRunAIInputsRefuseSecretInOverrideValue(t *testing.T) {
+	f := newFixture(t, true)
+	in := RunInput{Request: "aud/create-audience", Env: "staging", Vars: map[string]string{"campaign_id": "{{api_token}}"}}
+	_, err := f.eng.Run(context.Background(), in)
+	var denied *prepare.SecretNotAllowedError
+	if !errors.As(err, &denied) || denied.Where != "override campaign_id" || denied.Name != "api_token" {
+		t.Fatalf("err = %v", err)
+	}
+	if f.api.Hits() != 0 {
+		t.Fatalf("a request foi enviada (%d hits)", f.api.Hits())
+	}
+}
+
+// With credentials on the request, a redirect to another host is returned as
+// the 3xx and not followed, so the token never reaches the other host.
+func TestRunCrossHostRedirectNotFollowed(t *testing.T) {
+	var otherHits atomic.Int64
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { otherHits.Add(1) }))
+	t.Cleanup(other.Close)
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/steal", http.StatusFound)
+	}))
+	t.Cleanup(origin.Close)
+	f := newFixture(t, true)
+	f.writeFile(t, "collection.yaml", "base_url: "+origin.URL+"/v1\nauth:\n  type: bearer\n  token: \"{{api_token}}\"\nvars:\n  api_token:\n    secret: true\n")
+	out := f.rawTags(t)
+	if out.Status != http.StatusFound || !strings.Contains(out.Text, "redirect para outro host não seguido") {
+		t.Fatalf("out = %+v", out)
+	}
+	if otherHits.Load() != 0 {
+		t.Fatalf("o outro host recebeu %d chamadas", otherHits.Load())
 	}
 }

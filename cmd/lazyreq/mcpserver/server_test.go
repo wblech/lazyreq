@@ -20,12 +20,19 @@ import (
 // connect starts the server over in-memory transports and returns a client session.
 func connect(t *testing.T) *mcp.ClientSession {
 	t.Helper()
-	session, _ := connectWithRuns(t)
+	session, _, _ := connectAll(t)
 	return session
 }
 
 // connectWithRuns also returns the engine's run log so tests can inspect what was sent.
 func connectWithRuns(t *testing.T) (*mcp.ClientSession, *engine.RunLog) {
+	t.Helper()
+	session, runs, _ := connectAll(t)
+	return session, runs
+}
+
+// connectAll also returns the fake API so tests can count the requests it got.
+func connectAll(t *testing.T) (*mcp.ClientSession, *engine.RunLog, *fakeapi.CampaignAPI) {
 	t.Helper()
 	root := t.TempDir()
 	api := fakeapi.NewCampaignAPI(t)
@@ -50,7 +57,7 @@ func connectWithRuns(t *testing.T) (*mcp.ClientSession, *engine.RunLog) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = session.Close() })
-	return session, runs
+	return session, runs, api
 }
 
 // call invokes a tool and returns its text and IsError flag.
@@ -247,5 +254,21 @@ func TestTruncate(t *testing.T) {
 	}
 	if got := truncate("ab", 5); got != "ab" {
 		t.Fatalf("truncate alterou texto curto: %q", got)
+	}
+}
+
+// A confirm-protected env refuses writes from the AI: the tool reports an
+// error and nothing is sent.
+func TestRunOnProtectedEnvIsErrorAndSendsNothing(t *testing.T) {
+	s, _, api := connectAll(t)
+	text, isErr := call(t, s, "run", map[string]any{
+		"request": "aud/create-audience", "env": "prod", "vars": map[string]any{"campaign_id": "42"},
+	})
+	if !isErr {
+		t.Fatalf("esperava IsError, veio: %s", text)
+	}
+	mustContain(t, "run prod", text, "protegido")
+	if api.Hits() != 0 {
+		t.Fatalf("a API recebeu %d chamadas", api.Hits())
 	}
 }
