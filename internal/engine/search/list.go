@@ -20,7 +20,11 @@ type UnknownCollectionError struct {
 // Error describes the unknown name and the available ones, in Portuguese.
 // Example: `collection não encontrada: "x" (disponíveis: a, b)`.
 func (e *UnknownCollectionError) Error() string {
-	return fmt.Sprintf("collection não encontrada: %q (disponíveis: %s)", e.Name, strings.Join(e.Available, ", "))
+	avail := "nenhuma"
+	if len(e.Available) > 0 {
+		avail = strings.Join(e.Available, ", ")
+	}
+	return fmt.Sprintf("collection não encontrada: %q (disponíveis: %s)", e.Name, avail)
 }
 
 // ListText renders the request listing for the whole workspace, or for the
@@ -34,6 +38,9 @@ func ListText(ws *collection.Workspace, name string) (string, error) {
 	}
 	if len(cols) == 0 {
 		return "nenhuma collection; crie uma em ~/.config/lazyreq/collections/<nome>/ ou rode lazy init\n" + issuesText(ws), nil
+	}
+	if countRequests(cols) == 0 {
+		return "nenhum request; crie arquivos em <collection>/requests/\n" + issuesText(ws), nil
 	}
 	var b strings.Builder
 	if name == "" && countRequests(cols) > treeThreshold {
@@ -101,22 +108,30 @@ func requestLine(c *collection.Collection, r *collection.Request) string {
 func writeTree(b *strings.Builder, cols []*collection.Collection) {
 	for _, c := range cols {
 		fmt.Fprintf(b, "%s [%s] (%d requests)\n", c.Name, c.Scope, len(c.Requests))
-		folders := map[string]int{}
-		for _, r := range c.Requests {
-			if f := Folder(r); f != "" {
-				folders[f]++
-			}
-		}
-		names := make([]string, 0, len(folders))
-		for f := range folders {
-			names = append(names, f)
-		}
-		sort.Strings(names)
-		for _, f := range names {
-			fmt.Fprintf(b, "  %s/ (%d)\n", f, folders[f])
-		}
+		writeFolders(b, folderCounts(c))
 	}
 	b.WriteString("muitos requests; use search para encontrar o que precisa\n")
+}
+
+func folderCounts(c *collection.Collection) map[string]int {
+	counts := map[string]int{}
+	for _, r := range c.Requests {
+		if f := Folder(r); f != "" {
+			counts[f]++
+		}
+	}
+	return counts
+}
+
+func writeFolders(b *strings.Builder, counts map[string]int) {
+	names := make([]string, 0, len(counts))
+	for f := range counts {
+		names = append(names, f)
+	}
+	sort.Strings(names)
+	for _, f := range names {
+		fmt.Fprintf(b, "  %s/ (%d)\n", f, counts[f])
+	}
 }
 
 func issuesText(ws *collection.Workspace) string {

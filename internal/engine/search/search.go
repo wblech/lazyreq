@@ -28,17 +28,14 @@ type Result struct {
 }
 
 // Find returns up to limit requests matching query, best score first and by
-// ID on ties. Terms shorter than 2 characters are ignored.
+// ID on ties. Terms shorter than 2 characters are ignored. A negative limit
+// means unlimited; a limit of 0 returns no results.
 // Example: Find(ws, "audiencia", 10) finds "Criar audiência".
 func Find(ws *collection.Workspace, query string, limit int) []Result {
 	terms := splitTerms(query)
 	var out []Result
 	for _, c := range ws.Collections {
-		for _, r := range c.Requests {
-			if score := scoreRequest(c, r, terms); score > 0 {
-				out = append(out, Result{r.ID, r.Method, r.Path, r.Description, c.Scope, score})
-			}
-		}
+		out = append(out, findIn(c, terms)...)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Score != out[j].Score {
@@ -48,6 +45,17 @@ func Find(ws *collection.Workspace, query string, limit int) []Result {
 	})
 	if limit >= 0 && len(out) > limit {
 		out = out[:limit]
+	}
+	return out
+}
+
+func findIn(c *collection.Collection, terms []string) []Result {
+	var out []Result
+	for _, r := range c.Requests {
+		score := scoreRequest(c, r, terms)
+		if score > 0 {
+			out = append(out, Result{r.ID, r.Method, r.Path, r.Description, c.Scope, score})
+		}
 	}
 	return out
 }
