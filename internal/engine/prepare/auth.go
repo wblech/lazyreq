@@ -1,0 +1,59 @@
+package prepare
+
+import (
+	"encoding/base64"
+	"net/http"
+	"net/url"
+
+	"github.com/wblech/lazyreq/internal/platform/collection"
+)
+
+// effectiveAuth picks the request auth over the collection's; "none" and an
+// absent block both yield nil. Unknown types are refused.
+func effectiveAuth(call Call) (*collection.Auth, error) {
+	auth := call.Collection.Auth
+	if a := call.Request.Auth; a != nil && a.Type != "" {
+		auth = a
+	}
+	if auth == nil || auth.Type == "" || auth.Type == "none" {
+		return nil, nil
+	}
+	switch auth.Type {
+	case "bearer", "basic", "apikey":
+		return auth, nil
+	}
+	return nil, &UnsupportedAuthError{Type: auth.Type}
+}
+
+// renderAuth expands every template field of the auth block.
+func renderAuth(r *resolver, a *collection.Auth) collection.Auth {
+	return collection.Auth{
+		Type:     a.Type,
+		Token:    r.render(a.Token, nil),
+		Username: r.render(a.Username, nil),
+		Password: r.render(a.Password, nil),
+		In:       a.In,
+		Name:     r.render(a.Name, nil),
+		Value:    r.render(a.Value, nil),
+	}
+}
+
+// applyAuth writes the credentials into the request or its query and returns
+// the derived secret strings that must be masked.
+func applyAuth(a collection.Auth, req *http.Request, query url.Values) []string {
+	switch a.Type {
+	case "bearer":
+		req.Header.Set("Authorization", "Bearer "+a.Token)
+		return []string{a.Token, "Bearer " + a.Token}
+	case "basic":
+		req.SetBasicAuth(a.Username, a.Password)
+		creds := base64.StdEncoding.EncodeToString([]byte(a.Username + ":" + a.Password))
+		return []string{a.Password, creds, "Basic " + creds}
+	}
+	if a.In == "query" {
+		query.Set(a.Name, a.Value)
+	} else {
+		req.Header.Set(a.Name, a.Value)
+	}
+	return []string{a.Value}
+}
