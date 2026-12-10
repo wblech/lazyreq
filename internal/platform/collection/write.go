@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -14,7 +15,7 @@ import (
 // the collection prefix), e.g. "admin/purge".
 // Example: path, err := collection.WriteRequest(c, "admin/purge", req).
 func WriteRequest(c *Collection, id string, r *Request) (string, error) {
-	if !filepath.IsLocal(id) {
+	if !filepath.IsLocal(id) || degenerateName(id) {
 		return "", fmt.Errorf("id de request inválido: %q (esperado: caminho relativo dentro de requests/, ex.: admin/purge)", id)
 	}
 	path := filepath.Join(c.Dir, "requests", filepath.FromSlash(id)+yamlExt)
@@ -42,4 +43,9 @@ func encodeYAML(r *Request) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// degenerateName catches ids like "a/" or "." that have no file name.
+func degenerateName(id string) bool {
+	return strings.HasSuffix(id, "/") || filepath.Base(id) == "."
 }

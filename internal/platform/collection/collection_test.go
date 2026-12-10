@@ -3,6 +3,7 @@ package collection
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -194,59 +195,115 @@ func TestFindFound(t *testing.T) {
 	}
 }
 
-func TestWriteRequestRoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	c := &Collection{Name: "c", Dir: dir}
+func fullRequest() *Request {
 	body := jsonvalue.Object(
 		jsonvalue.Member{Key: "name", Value: jsonvalue.String("t-{{x}}")},
 		jsonvalue.Member{Key: "code", Value: jsonvalue.String("42")},
 		jsonvalue.Member{Key: "n", Value: jsonvalue.Value{Kind: jsonvalue.KindNumber, Number: "1.50"}},
+		jsonvalue.Member{Key: "ok", Value: jsonvalue.Value{Kind: jsonvalue.KindBool, Bool: true}},
+		jsonvalue.Member{Key: "z", Value: jsonvalue.Null()},
+		jsonvalue.Member{Key: "l", Value: jsonvalue.Array(jsonvalue.String("a"))},
 	)
-	in := &Request{Name: "N", Description: "D", Method: "POST", Path: "/a", Body: &Body{JSON: &body},
+	val := "v1"
+	return &Request{Name: "N", Description: "D", Tags: []string{"a", "b"}, Method: "POST", Path: "/a/{{id}}",
+		Headers: map[string]string{"X-A": "1"}, Query: map[string]string{"q": "x"},
+		Body: &Body{JSON: &body},
+		Vars: Vars{
+			"id":   {Description: "ID", Example: "42"},
+			"tok":  {Secret: true},
+			"dflt": {Value: &val, Description: "d"},
+		},
+		Auth:     &Auth{Type: "apikey", In: "header", Name: "X-Key", Value: "{{k}}"},
 		Examples: []Example{{Name: "ok", Status: 201, Body: jsonvalue.Object(jsonvalue.Member{Key: "id", Value: jsonvalue.String("a1")})}},
 		Origin:   "ai", Verified: true}
-	path, err := WriteRequest(c, "admin/new", in)
-	if err != nil || path != filepath.Join(dir, "requests", "admin", "new.yaml") {
-		t.Fatalf("path = %q err = %v", path, err)
+}
+
+func roundTrip(t *testing.T, id string, in *Request) *Request {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, "collections", "c")
+	path, err := WriteRequest(&Collection{Name: "c", Dir: dir}, id, in)
+	if err != nil {
+		t.Fatal(err)
 	}
 	assertNoEmptyKeys(t, path)
-	assertReloaded(t, dir, in)
+	ws, err := Load(Paths{GlobalRoot: root})
+	if err != nil || len(ws.Issues) != 0 {
+		t.Fatalf("err = %v issues = %v", err, ws.Issues)
+	}
+	got := ws.Collections["c"].Requests["c/"+id]
+	if got == nil {
+		t.Fatalf("request c/%s not loaded", id)
+	}
+	got.ID, got.Collection = "", ""
+	return got
+}
+
+func TestWriteRequestRoundTrip(t *testing.T) {
+	text, form := "raw {{x}}", map[string]string{"a": "1", "b": "2"}
+	cases := map[string]*Request{
+		"admin/full": fullRequest(),
+		"text":       {Method: "POST", Body: &Body{Text: &text}},
+		"form":       {Method: "POST", Body: &Body{Form: form}},
+	}
+	for id, in := range cases {
+		if got := roundTrip(t, id, in); !reflect.DeepEqual(got, in) {
+			t.Errorf("%s: got %+v want %+v", id, got, in)
+		}
+	}
 }
 
 func assertNoEmptyKeys(t *testing.T, path string) {
 	t.Helper()
 	raw, _ := os.ReadFile(path)
 	for _, bad := range []string{"headers:", "query:", "tags:", "vars:", "auth:", "{}", "[]"} {
-		if strings.Contains(string(raw), bad) {
+		if strings.Contains(string(raw), bad) && !strings.Contains(path, "full") {
 			t.Errorf("file contains %q:\n%s", bad, raw)
 		}
 	}
 }
 
-func assertReloaded(t *testing.T, dir string, want *Request) {
-	t.Helper()
-	root := t.TempDir()
-	dst := filepath.Join(root, "collections", "c")
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		t.Fatal(err)
+func TestBoolCaseVariants(t *testing.T) {
+	ws := loadGlobal(t, map[string]string{
+		"collections/c/requests/r.yaml": "body:\n  json: {a: True, b: TRUE, c: False}\n",
+	})
+	j := ws.Collections["c"].Requests["c/r"].Body.JSON
+	for k, want := range map[string]bool{"a": true, "b": true, "c": false} {
+		if v, _ := j.Get(k); v.Kind != jsonvalue.KindBool || v.Bool != want {
+			t.Errorf("%s = %+v, want %v", k, v, want)
+		}
 	}
-	if err := os.Rename(dir, dst); err != nil {
-		t.Fatal(err)
+}
+
+func TestProtectedNonScalarIsIssue(t *testing.T) {
+	for _, in := range []string{"protected: {level: readonly}\n", "protected: [readonly]\n"} {
+		ws := loadGlobal(t, map[string]string{"collections/c/environments/dev.yaml": in})
+		if len(ws.Issues) != 1 || !strings.Contains(ws.Issues[0].Reason, "protected inválido") {
+			t.Errorf("%q: issues = %v", in, ws.Issues)
+		}
 	}
-	ws, err := Load(Paths{GlobalRoot: root})
-	if err != nil || len(ws.Issues) != 0 {
-		t.Fatalf("err = %v issues = %v", err, ws.Issues)
+}
+
+func TestUnreadableEnvironmentsDirIsIssue(t *testing.T) {
+	ws := loadGlobal(t, map[string]string{"collections/c/environments": "not a dir"})
+	if len(ws.Issues) != 1 || !strings.HasSuffix(ws.Issues[0].Path, "environments") {
+		t.Errorf("issues = %v", ws.Issues)
 	}
-	got := ws.Collections["c"].Requests["c/admin/new"]
-	gj, _ := got.Body.JSON.MarshalJSON()
-	wj, _ := want.Body.JSON.MarshalJSON()
-	if string(gj) != string(wj) || string(wj) != `{"name":"t-{{x}}","code":"42","n":1.50}` {
-		t.Errorf("body = %s want %s", gj, wj)
+}
+
+func TestUnreadableRequestsDirIsIssue(t *testing.T) {
+	ws := loadGlobal(t, map[string]string{"collections/c/requests": "not a dir"})
+	if len(ws.Issues) != 1 || !strings.HasSuffix(ws.Issues[0].Path, "requests") {
+		t.Errorf("issues = %v", ws.Issues)
 	}
-	eb, _ := got.Examples[0].Body.MarshalJSON()
-	if got.Name != "N" || got.Method != "POST" || !got.Verified || got.Origin != "ai" ||
-		got.Examples[0].Status != 201 || string(eb) != `{"id":"a1"}` {
-		t.Errorf("got = %+v", got)
+}
+
+func TestWriteRequestRejectsDegenerateIDs(t *testing.T) {
+	for _, id := range []string{".", "a/", "", "a/."} {
+		_, err := WriteRequest(&Collection{Dir: t.TempDir()}, id, &Request{})
+		if err == nil || !strings.Contains(err.Error(), "id de request inválido") {
+			t.Errorf("id %q: err = %v", id, err)
+		}
 	}
 }
 

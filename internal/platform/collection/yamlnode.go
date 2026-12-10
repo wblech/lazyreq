@@ -58,7 +58,7 @@ func scalarToValue(n *yaml.Node) jsonvalue.Value {
 	case "!!null":
 		return jsonvalue.Null()
 	case "!!bool":
-		return jsonvalue.Value{Kind: jsonvalue.KindBool, Bool: n.Value == "true"}
+		return jsonvalue.Value{Kind: jsonvalue.KindBool, Bool: strings.EqualFold(n.Value, "true")}
 	case "!!int", "!!float":
 		return numberOrString(n.Value)
 	}
@@ -138,6 +138,7 @@ func (b *Body) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
+// any is forced by the yaml.Marshaler interface.
 // MarshalYAML writes the body with `json:` as a native YAML tree.
 func (b Body) MarshalYAML() (any, error) {
 	out := bodyOut{Text: b.Text, Form: b.Form}
@@ -174,6 +175,7 @@ func (e *Example) UnmarshalYAML(n *yaml.Node) error {
 	return err
 }
 
+// any is forced by the yaml.Marshaler interface.
 // MarshalYAML writes the example, omitting a null body.
 func (e Example) MarshalYAML() (any, error) {
 	out := exampleOut{Name: e.Name, Status: e.Status}
@@ -204,6 +206,9 @@ func (d *VarDecl) UnmarshalYAML(n *yaml.Node) error {
 
 // UnmarshalYAML accepts `confirm`, `readonly` and the boolean `false`.
 func (p *Protection) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.ScalarNode {
+		return fmt.Errorf("protected inválido: valor não escalar na linha %d (esperado: false, confirm ou readonly)", n.Line)
+	}
 	switch strings.ToLower(n.Value) {
 	case "false", "":
 		*p = ProtectNone

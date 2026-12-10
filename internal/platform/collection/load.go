@@ -75,37 +75,56 @@ func (w *Workspace) loadEnvironments(c *Collection) {
 	dir := filepath.Join(c.Dir, "environments")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		w.addUnlessMissing(dir, err)
 		return
 	}
 	for _, e := range entries {
 		if e.IsDir() || filepath.Ext(e.Name()) != yamlExt {
 			continue
 		}
-		path := filepath.Join(dir, e.Name())
-		env := &Environment{Name: strings.TrimSuffix(e.Name(), yamlExt)}
-		if err := decodeFile(path, env); err != nil {
-			w.addIssue(path, err)
-			continue
-		}
-		c.Envs[env.Name] = env
+		w.loadEnvironmentFile(c, filepath.Join(dir, e.Name()))
 	}
+}
+
+func (w *Workspace) loadEnvironmentFile(c *Collection, path string) {
+	env := &Environment{Name: strings.TrimSuffix(filepath.Base(path), yamlExt)}
+	if err := decodeFile(path, env); err != nil {
+		w.addIssue(path, err)
+		return
+	}
+	c.Envs[env.Name] = env
+}
+
+// addUnlessMissing skips a missing optional path quietly but reports any
+// other failure (permissions, not a directory) as an Issue.
+func (w *Workspace) addUnlessMissing(path string, err error) {
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	w.addIssue(path, err)
 }
 
 func (w *Workspace) loadRequests(c *Collection) {
 	dir := filepath.Join(c.Dir, "requests")
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if path != dir {
-				w.addIssue(path, err)
-			}
-			return nil
-		}
-		if d.IsDir() || filepath.Ext(path) != yamlExt {
-			return nil
-		}
-		w.loadRequestFile(c, dir, path)
+		w.visitRequestPath(c, dir, path, d, err)
 		return nil
 	})
+}
+
+func (w *Workspace) visitRequestPath(c *Collection, dir, path string, d fs.DirEntry, err error) {
+	if err != nil {
+		w.addUnlessMissing(path, err)
+		return
+	}
+	if path == dir && !d.IsDir() {
+		w.addIssue(path, errors.New("esperado um diretório"))
+		return
+	}
+	if d.IsDir() || filepath.Ext(path) != yamlExt {
+		return
+	}
+	w.loadRequestFile(c, dir, path)
 }
 
 func (w *Workspace) loadRequestFile(c *Collection, dir, path string) {
