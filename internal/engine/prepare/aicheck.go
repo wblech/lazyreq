@@ -20,13 +20,20 @@ func checkAISecrets(call Call) error {
 		return &SecretNotAllowedError{Name: "auth", Where: "auth"}
 	}
 	for _, f := range aiFields(call) {
-		for _, name := range f.refs {
-			if isSecret(call, name) {
-				return &SecretNotAllowedError{Name: name, Where: f.where}
-			}
+		if name, ok := firstSecret(call, f.refs); ok {
+			return &SecretNotAllowedError{Name: name, Where: f.where}
 		}
 	}
 	return nil
+}
+
+func firstSecret(call Call, refs []string) (string, bool) {
+	for _, name := range refs {
+		if isSecret(call, name) {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 func aiFields(call Call) []aiField {

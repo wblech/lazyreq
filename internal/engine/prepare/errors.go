@@ -102,3 +102,21 @@ type NoBaseURLError struct{ Collection string }
 func (e *NoBaseURLError) Error() string {
 	return fmt.Sprintf("collection %q sem base_url: defina base_url no collection.yaml ou no environment", e.Collection)
 }
+
+// BadURLError means base_url and path could not form a valid URL. It carries
+// only the unrendered template pieces, never rendered values, so a secret
+// substituted into the path cannot leak through it.
+type BadURLError struct{ Base, Path string }
+
+// Error shows the template path and base_url and the expected shape.
+func (e *BadURLError) Error() string {
+	return fmt.Sprintf("não foi possível montar a URL a partir de base_url %q e path %q: esperado base_url absoluta (https://host) e path com escapes %%XX válidos", e.Base, e.Path)
+}
+
+// BodyPatchError means body_patch was given for a body that is not JSON.
+type BodyPatchError struct{ Kind string }
+
+// Error names the body kind that cannot take a patch.
+func (e *BodyPatchError) Error() string {
+	return fmt.Sprintf("body_patch só se aplica a body json (este request usa %s)", e.Kind)
+}

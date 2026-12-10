@@ -72,7 +72,26 @@ func checkRules(call Call) error {
 	if err := checkProtection(call); err != nil {
 		return err
 	}
+	if err := checkBodyPatch(call); err != nil {
+		return err
+	}
 	return checkPath(call.Request.Path)
+}
+
+// checkBodyPatch refuses a patch on text or form bodies instead of silently
+// turning them into JSON.
+func checkBodyPatch(call Call) error {
+	b := call.Request.Body
+	if call.BodyPatch == nil || b == nil {
+		return nil
+	}
+	if b.Text != nil {
+		return &BodyPatchError{Kind: "text"}
+	}
+	if len(b.Form) > 0 {
+		return &BodyPatchError{Kind: "form"}
+	}
+	return nil
 }
 
 func checkOverrides(call Call) error {
@@ -140,18 +159,6 @@ func patchedTemplate(call Call) *collection.Request {
 	merged := jsonvalue.MergePatch(target, *call.BodyPatch)
 	cp.Body.JSON = &merged
 	return cp
-}
-
-func copyRequest(r *collection.Request) *collection.Request {
-	cp := *r
-	cp.Headers = cloneMap(cp.Headers)
-	cp.Query = cloneMap(cp.Query)
-	if cp.Body != nil {
-		b := *cp.Body
-		b.Form = cloneMap(b.Form)
-		cp.Body = &b
-	}
-	return &cp
 }
 
 func cloneMap(m map[string]string) map[string]string {

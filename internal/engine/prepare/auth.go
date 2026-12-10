@@ -44,6 +44,9 @@ func applyAuth(a collection.Auth, req *http.Request, query url.Values) []string 
 	switch a.Type {
 	case "bearer":
 		req.Header.Set("Authorization", "Bearer "+a.Token)
+		if a.Token == "" {
+			return nil
+		}
 		return []string{a.Token, "Bearer " + a.Token}
 	case "basic":
 		req.SetBasicAuth(a.Username, a.Password)

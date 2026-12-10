@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -276,14 +277,6 @@ func TestEnvBaseURLOverrides(t *testing.T) {
 	}
 }
 
-func TestHostMismatch(t *testing.T) {
-	err := checkHost("https://api.test/v1", "https://evil.test/v1/x")
-	asErr[*HostMismatchError](t, err)
-	if err := checkHost("https://api.test", "http://api.test/x"); err == nil {
-		t.Error("esquema diferente deveria falhar")
-	}
-}
-
 func postReq() *collection.Request {
 	r := getReq("/x")
 	r.Method = "POST"
@@ -432,4 +425,115 @@ func TestOverrideValueIsLiteral(t *testing.T) {
 	if p.HTTP.Header.Get("X-T") != "{{other}}" {
 		t.Errorf("X-T = %q", p.HTTP.Header.Get("X-T"))
 	}
+}
+
+func TestHostLockHostilePathsStayOnBase(t *testing.T) {
+	for _, path := range []string{"//evil.test/x", "/@evil.test/x", "/x@evil.test", "/\\evil.test", "/{{cid}}"} {
+		p, err := prep(t, Call{Request: getReq(path), Overrides: map[string]string{"cid": "@evil.test"}}, nil)
+		if err != nil {
+			continue
+		}
+		if p.HTTP.URL.Host != "api.test" || p.HTTP.URL.Scheme != "https" {
+			t.Errorf("path %q saiu do host: %s", path, p.HTTP.URL)
+		}
+	}
+}
+
+// Prepare always builds the URL as base+escaped path, so a mismatch cannot be
+// forced through it today; the guard is exercised directly as defense in depth.
+func TestCheckHostGuard(t *testing.T) {
+	evil, _ := url.Parse("https://evil.test/x")
+	asErr[*HostMismatchError](t, checkHost("https://api.test/v1", evil))
+	other, _ := url.Parse("http://api.test/x")
+	if err := checkHost("https://api.test", other); err == nil {
+		t.Error("esquema diferente deveria falhar")
+	}
+}
+
+func TestMalformedEscapeDoesNotLeakSecret(t *testing.T) {
+	r := getReq("/u/{{api_token}}/%zz")
+	_, err := prep(t, Call{Request: r}, nil)
+	asErr[*BadURLError](t, err)
+	if strings.Contains(err.Error(), "tok-SECRET") {
+		t.Errorf("erro vaza segredo: %v", err)
+	}
+}
+
+func TestMaskCoversEncodedForms(t *testing.T) {
+	col := fixtureCollection()
+	col.Auth = &collection.Auth{Type: "apikey", In: "query", Name: "k", Value: "{{api_token}}"}
+	s := secretstore.NewMemory()
+	_ = s.Set(secretstore.Key("global", "aud", "", "api_token"), "ab+c/d=")
+	r := getReq("/p/{{api_token}}")
+	p, err := prep(t, Call{Collection: col, Request: r}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertContains(t, p.SecretValues, "ab+c/d=", "ab%2Bc%2Fd%3D")
+	if !strings.Contains(p.HTTP.URL.String(), "ab%2Bc%2Fd%3D") {
+		t.Fatalf("URL = %s", p.HTTP.URL)
+	}
+}
+
+func TestBodyPatchRefusedOnTextAndForm(t *testing.T) {
+	patch := jsonvalue.Object()
+	text := postReq()
+	text.Body = &collection.Body{Text: str("x")}
+	form := postReq()
+	form.Body = &collection.Body{Form: map[string]string{"a": "1"}}
+	for kind, r := range map[string]*collection.Request{"text": text, "form": form} {
+		_, err := prep(t, Call{Request: r, BodyPatch: &patch}, nil)
+		e := asErr[*BodyPatchError](t, err)
+		if e.Kind != kind || !strings.Contains(e.Error(), "body_patch só se aplica a body json") {
+			t.Errorf("%s: %v", kind, e)
+		}
+	}
+}
+
+func TestTemplateIsDeepCopy(t *testing.T) {
+	js, _ := jsonvalue.Parse([]byte(`{"a":{"b":"1"}}`))
+	r := postReq()
+	r.Body = &collection.Body{JSON: &js, Form: map[string]string{"f": "1"}}
+	r.Vars = collection.Vars{"v": {Value: str("orig")}}
+	r.Tags = []string{"t"}
+	p := mustPrep(t, Call{Request: r})
+	p.Template.Body.JSON.Members[0].Value.Members[0].Value.Str = "mutado"
+	p.Template.Body.Form["f"] = "mutado"
+	*p.Template.Vars["v"].Value = "mutado"
+	p.Template.Tags[0] = "mutado"
+	got, _ := js.MarshalJSON()
+	if string(got) != `{"a":{"b":"1"}}` || r.Body.Form["f"] != "1" || *r.Vars["v"].Value != "orig" || r.Tags[0] != "t" {
+		t.Errorf("original mutado: %s %v %v %v", got, r.Body.Form, *r.Vars["v"].Value, r.Tags)
+	}
+}
+
+func TestAIRefusesSecretInEveryField(t *testing.T) {
+	keyed, _ := jsonvalue.Parse([]byte(`{"{{api_token}}":"v"}`))
+	mk := func(edit func(r *collection.Request)) *collection.Request {
+		r := postReq()
+		edit(r)
+		return r
+	}
+	cases := map[string]*collection.Request{
+		"path":  getReq("/p/{{api_token}}"),
+		"query": mk(func(r *collection.Request) { r.Query = map[string]string{"q": "{{api_token}}"} }),
+		"text":  mk(func(r *collection.Request) { r.Body = &collection.Body{Text: str("{{api_token}}")} }),
+		"form":  mk(func(r *collection.Request) { r.Body = &collection.Body{Form: map[string]string{"a": "{{api_token}}"}} }),
+		"jsonk": mk(func(r *collection.Request) { r.Body = &collection.Body{JSON: &keyed} }),
+	}
+	for name, r := range cases {
+		_, err := prep(t, aiCall(r), nil)
+		if _, ok := err.(*SecretNotAllowedError); !ok {
+			t.Errorf("%s: erro = %T %v", name, err, err)
+		}
+	}
+}
+
+func TestLowercaseMethodIsProtected(t *testing.T) {
+	env := fixtureEnv()
+	env.Protected = collection.ProtectReadonly
+	r := getReq("/x")
+	r.Method = "post"
+	_, err := prep(t, Call{Request: r, Env: env}, nil)
+	asErr[*ProtectedError](t, err)
 }

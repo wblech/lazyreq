@@ -43,18 +43,16 @@ func renderMap(r *resolver, m map[string]string) map[string]string {
 // assemble builds the *http.Request and the Prepared result.
 func assemble(call Call, base string, tpl *collection.Request, out rendered, used []string) (*Prepared, error) {
 	full := strings.TrimRight(base, "/") + out.path
-	if err := checkHost(base, full); err != nil {
-		return nil, err
-	}
+	bad := &BadURLError{Base: base, Path: tpl.Path}
 	req, err := http.NewRequest(requestMethod(call.Request), full, strings.NewReader(out.body.text))
 	if err != nil {
+		return nil, bad
+	}
+	if err := checkHost(base, req.URL); err != nil {
 		return nil, err
 	}
 	secrets := fillRequest(req, out)
-	if err := checkHost(base, req.URL.String()); err != nil {
-		return nil, err
-	}
-	all := uniqueNonEmpty(append(used, secrets...))
+	all := maskForms(append(used, secrets...))
 	return &Prepared{
 		HTTP: req, EnvName: envName(call), Template: tpl, SecretValues: all,
 		CarriesSecret: len(all) > 0, Timeout: timeoutOf(call.Collection),
@@ -82,16 +80,15 @@ func fillRequest(req *http.Request, out rendered) []string {
 }
 
 // checkHost enforces that the final URL keeps the base_url scheme and host:port.
-func checkHost(base, final string) error {
-	b, berr := url.Parse(base)
-	f, ferr := url.Parse(final)
-	if berr != nil || ferr != nil {
-		return &HostMismatchError{Got: final, Want: base}
+func checkHost(base string, final *url.URL) error {
+	b, err := url.Parse(base)
+	if err != nil {
+		return &BadURLError{Base: base, Path: final.Path}
 	}
-	if b.Scheme == f.Scheme && b.Host == f.Host {
+	if b.Scheme == final.Scheme && b.Host == final.Host {
 		return nil
 	}
-	return &HostMismatchError{Got: f.Scheme + "://" + f.Host, Want: b.Scheme + "://" + b.Host}
+	return &HostMismatchError{Got: final.Scheme + "://" + final.Host, Want: b.Scheme + "://" + b.Host}
 }
 
 func envName(call Call) string {
@@ -108,12 +105,17 @@ func timeoutOf(c *collection.Collection) time.Duration {
 	return defaultTimeout
 }
 
-func uniqueNonEmpty(values []string) []string {
+// maskForms returns every non-empty value plus its URL-encoded spellings, so
+// masking also catches secrets that went out percent-encoded.
+func maskForms(values []string) []string {
 	var out []string
 	for _, v := range values {
-		if v != "" {
-			out = appendName(out, v)
+		if v == "" {
+			continue
 		}
+		out = appendName(out, v)
+		out = appendName(out, url.QueryEscape(v))
+		out = appendName(out, url.PathEscape(v))
 	}
 	return out
 }
