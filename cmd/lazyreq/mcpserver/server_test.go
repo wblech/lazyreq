@@ -20,6 +20,13 @@ import (
 // connect starts the server over in-memory transports and returns a client session.
 func connect(t *testing.T) *mcp.ClientSession {
 	t.Helper()
+	session, _ := connectWithRuns(t)
+	return session
+}
+
+// connectWithRuns also returns the engine's run log so tests can inspect what was sent.
+func connectWithRuns(t *testing.T) (*mcp.ClientSession, *engine.RunLog) {
+	t.Helper()
 	root := t.TempDir()
 	api := fakeapi.NewCampaignAPI(t)
 	api.WriteWorkspace(t, filepath.Join(root, "global"))
@@ -27,10 +34,11 @@ func connect(t *testing.T) *mcp.ClientSession {
 	if err := secrets.Set(secretstore.Key("global", "aud", "", "api_token"), fakeapi.Token); err != nil {
 		t.Fatal(err)
 	}
+	runs := engine.NewRunLog()
 	eng := engine.New(engine.Deps{
 		Paths:   collection.Paths{GlobalRoot: filepath.Join(root, "global"), StateDir: filepath.Join(root, "state")},
 		Secrets: secrets,
-		Runs:    engine.NewRunLog(),
+		Runs:    runs,
 	})
 	ctx := context.Background()
 	serverSide, clientSide := mcp.NewInMemoryTransports()
@@ -42,7 +50,7 @@ func connect(t *testing.T) *mcp.ClientSession {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = session.Close() })
-	return session
+	return session, runs
 }
 
 // call invokes a tool and returns its text and IsError flag.
@@ -205,20 +213,39 @@ func TestParseOptionalJSON(t *testing.T) {
 	if _, ok := v.Get("a"); !ok {
 		t.Fatalf("valor sem a chave a: %+v", v)
 	}
-	if got := truncate("ééé", 2); got != "éé…" {
-		t.Fatalf("truncate cortou fora da fronteira de rune: %q", got)
-	}
 	if _, err := parseOptionalJSON(json.RawMessage("{")); err == nil || !strings.Contains(err.Error(), "JSON inválido") {
 		t.Fatalf(`"{" => erro %v, esperava conter "JSON inválido"`, err)
 	}
 }
 
 func TestRunWithNullBodyPatchKeepsStoredBody(t *testing.T) {
-	s := connect(t)
+	s, runs := connectWithRuns(t)
 	out := mustOK(t, s, "run", map[string]any{
 		"request": "aud/create-audience", "env": "staging",
 		"vars":       map[string]string{"campaign_id": "42"},
 		"body_patch": nil,
 	})
-	mustContain(t, "run", out, "201")
+	m := regexp.MustCompile(`run_id: (r_[0-9a-f]+)`).FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("run_id ausente:\n%s", out)
+	}
+	src, ok := runs.Get(m[1])
+	if !ok || src.Template.Body == nil || src.Template.Body.JSON == nil {
+		t.Fatalf("body da execução ausente: %+v", src.Template)
+	}
+	body := src.Template.Body.JSON
+	for _, key := range []string{"name", "type"} {
+		if _, found := body.Get(key); !found {
+			t.Fatalf("body enviado perdeu %q (null substituiu o body?): %+v", key, body)
+		}
+	}
+}
+
+func TestTruncate(t *testing.T) {
+	if got := truncate("ééé", 2); got != "éé…" {
+		t.Fatalf("truncate cortou fora da fronteira de rune: %q", got)
+	}
+	if got := truncate("ab", 5); got != "ab" {
+		t.Fatalf("truncate alterou texto curto: %q", got)
+	}
 }

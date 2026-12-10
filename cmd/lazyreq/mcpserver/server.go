@@ -75,11 +75,11 @@ func parseOptionalJSON(raw json.RawMessage) (*jsonvalue.Value, error) {
 	return &v, nil
 }
 
-// truncate keeps at most max runes of s, so it never cuts inside a rune.
-func truncate(s string, max int) string {
+// truncate keeps at most limit runes of s, so it never cuts inside a rune.
+func truncate(s string, limit int) string {
 	runes := []rune(s)
-	if len(runes) <= max {
+	if len(runes) <= limit {
 		return s
 	}
-	return string(runes[:max]) + "…"
+	return string(runes[:limit]) + "…"
 }
