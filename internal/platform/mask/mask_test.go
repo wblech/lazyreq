@@ -55,3 +55,19 @@ func TestMaskNilSafe(t *testing.T) {
 		t.Fatalf("zero: %q", got)
 	}
 }
+
+// A JSON string echoed inside another JSON string (log lines, error
+// envelopes) is escaped twice.
+func TestMaskDoubleJSONEscaped(t *testing.T) {
+	secret := `a"b\c<d`
+	once := jsonForm(secret, false)
+	twice := jsonForm(once, false)
+	twiceHTML := jsonForm(jsonForm(secret, true), true)
+	m := New(secret)
+	for _, form := range []string{twice, twiceHTML} {
+		in := `{"msg":"` + form + `"}`
+		if got := m.Apply(in); got != `{"msg":"•••"}` {
+			t.Errorf("in %q got %q", in, got)
+		}
+	}
+}

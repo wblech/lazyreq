@@ -112,7 +112,8 @@ func appendUnique(forms []string, seen map[string]bool, candidates []string) []s
 	return forms
 }
 
-// valueForms lists the raw and JSON-escaped spellings of one value.
+// valueForms lists the raw, JSON-escaped and double-JSON-escaped spellings
+// of one value.
 func valueForms(v string) []string {
 	if v == "" {
 		return nil
@@ -120,7 +121,10 @@ func valueForms(v string) []string {
 	plain := jsonForm(v, false)
 	// Go never escapes "/", but other encoders (PHP, Ruby) emit "\/".
 	slashed := strings.ReplaceAll(plain, "/", `\/`)
-	return []string{v, plain, jsonForm(v, true), slashed}
+	// A JSON string echoed inside another JSON string is escaped twice.
+	twice := jsonForm(plain, false)
+	twiceHTML := jsonForm(jsonForm(v, true), true)
+	return []string{v, plain, jsonForm(v, true), slashed, twice, twiceHTML}
 }
 
 // jsonForm is the JSON string encoding of v without the surrounding quotes.
