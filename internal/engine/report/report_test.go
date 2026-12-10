@@ -117,3 +117,19 @@ func TestFormatNoTruncationNoticeWhenMaskingShrinksBody(t *testing.T) {
 		t.Fatalf("out tail %q", out[len(out)-60:])
 	}
 }
+
+// With a one-character secret, masking the whole report used to eat letters
+// of the fixed labels and of the run_id.
+func TestFormatShortSecretKeepsLabelsAndRunID(t *testing.T) {
+	h := http.Header{}
+	h.Set("Content-Type", "application/json")
+	r := resp(200, []byte(`{"k":"a"}`), h)
+	r.RedirectBlocked = true
+	meta := Meta{Method: "GET", Path: "/v1/x?key=a", EnvName: "staging", RunID: "r_7f3a"}
+	out := Format(r, meta, mask.New("a"))
+	for _, want := range []string{"headers: content-type: •••pplic•••tion/json", "run_id: r_7f3a", "body (", "redirect para outro host não seguido", "[env: staging]", "/v1/x?key=•••", `{"k":"•••"}`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("faltou %q em:\n%s", want, out)
+		}
+	}
+}
