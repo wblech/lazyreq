@@ -1,6 +1,7 @@
 package collection
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -311,5 +312,34 @@ func TestWriteRequestRejectsEscape(t *testing.T) {
 	_, err := WriteRequest(&Collection{Dir: t.TempDir()}, "../x", &Request{})
 	if err == nil || !strings.Contains(err.Error(), "../x") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// Integers must not be written with a !!float tag.
+func TestWriteRequestNumberTags(t *testing.T) {
+	num := func(lit string) jsonvalue.Value {
+		return jsonvalue.Value{Kind: jsonvalue.KindNumber, Number: json.Number(lit)}
+	}
+	body := jsonvalue.Object(
+		jsonvalue.Member{Key: "i", Value: num("42")}, jsonvalue.Member{Key: "neg", Value: num("-7")},
+		jsonvalue.Member{Key: "f", Value: num("1.50")}, jsonvalue.Member{Key: "e", Value: num("1e3")},
+	)
+	root := t.TempDir()
+	c := &Collection{Name: "c", Dir: filepath.Join(root, "collections", "c")}
+	path, err := WriteRequest(c, "n", &Request{Method: "POST", Body: &Body{JSON: &body}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	text := string(raw)
+	if strings.Contains(text, "i: !!float") || strings.Contains(text, "neg: !!float") || !strings.Contains(text, "i: 42") {
+		t.Fatalf("inteiro com tag float:\n%s", text)
+	}
+	if !strings.Contains(text, "f: 1.50") || !strings.Contains(text, "e: 1e3") {
+		t.Fatalf("float escrito errado:\n%s", text)
+	}
+	got := roundTrip(t, "n", &Request{Method: "POST", Body: &Body{JSON: &body}})
+	if !reflect.DeepEqual(got.Body.JSON, &body) {
+		t.Fatalf("round trip: %+v", got.Body.JSON)
 	}
 }

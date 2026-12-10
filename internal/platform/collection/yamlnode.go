@@ -73,13 +73,22 @@ func numberOrString(lit string) jsonvalue.Value {
 	return parsed
 }
 
+// numberTag is !!int for plain integer literals and !!float when the text
+// has a fraction or exponent, so integers are not written as floats.
+func numberTag(lit string) string {
+	if strings.ContainsAny(lit, ".eE") {
+		return "!!float"
+	}
+	return "!!int"
+}
+
 // valueToNode is the inverse of nodeToValue, used when writing requests.
 func valueToNode(v jsonvalue.Value) *yaml.Node {
 	switch v.Kind {
 	case jsonvalue.KindBool:
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: fmt.Sprintf("%t", v.Bool)}
 	case jsonvalue.KindNumber:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: string(v.Number)}
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: numberTag(string(v.Number)), Value: string(v.Number)}
 	case jsonvalue.KindString:
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v.Str}
 	case jsonvalue.KindArray:
