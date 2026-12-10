@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/wblech/lazyreq/internal/platform/collection"
 	"github.com/wblech/lazyreq/internal/platform/secretstore"
 	"github.com/wblech/lazyreq/internal/platform/template"
 )
@@ -19,56 +18,29 @@ type resolver struct {
 	err     error
 }
 
-// isSecret reports whether name is declared secret in the collection or env.
-func isSecret(call Call, name string) bool {
-	if d, ok := call.Collection.Vars[name]; ok && d.Secret {
-		return true
-	}
-	if call.Env == nil {
-		return false
-	}
-	d, ok := call.Env.Vars[name]
-	return ok && d.Secret
-}
-
-// lookup resolves a variable: override, then env, then collection.
+// lookup resolves a variable through ResolveVar; a found secret's value is
+// remembered in r.used so it can be masked.
 func (r *resolver) lookup(name string) (string, bool) {
-	if v, ok := r.call.Overrides[name]; ok {
-		return v, true
+	st, secret, err := resolveVar(r.call, r.store, name)
+	if err != nil && r.err == nil {
+		r.err = err
 	}
-	if isSecret(r.call, name) {
-		return r.secretValue(name)
+	if !st.Set {
+		return "", false
 	}
-	if r.call.Env != nil {
-		if d, ok := r.call.Env.Vars[name]; ok && d.Value != nil {
-			return *d.Value, true
-		}
+	if st.Secret && st.Source != SourceCall {
+		r.used = append(r.used, secret)
+		return secret, true
 	}
-	if d, ok := r.call.Collection.Vars[name]; ok && d.Value != nil {
-		return *d.Value, true
-	}
-	return "", false
+	return r.valueOf(st, name), true
 }
 
-// secretValue reads the env-scoped key first and then the collection key.
-// An empty stored secret counts as missing.
-func (r *resolver) secretValue(name string) (string, bool) {
-	col := r.call.Collection
-	envs := []string{""}
-	if r.call.Env != nil {
-		envs = []string{r.call.Env.Name, ""}
+// valueOf is the literal override or the non-secret value of a found var.
+func (r *resolver) valueOf(st VarStatus, name string) string {
+	if st.Source == SourceCall {
+		return r.call.Overrides[name]
 	}
-	for _, env := range envs {
-		v, ok, err := r.store.Get(secretstore.Key(col.ScopeID, col.Name, env, name))
-		if err != nil && r.err == nil {
-			r.err = fmt.Errorf("lendo segredo %q da collection %q: %w", name, col.Name, err)
-		}
-		if ok && v != "" {
-			r.used = append(r.used, v)
-			return v, true
-		}
-	}
-	return "", false
+	return st.Value
 }
 
 // render expands tpl; the first failure is kept in r.err.
@@ -114,25 +86,12 @@ func (r *resolver) finish() error {
 
 func (r *resolver) describe(name string) MissingVar {
 	mv := MissingVar{Name: name, Secret: isSecret(r.call, name)}
-	decl := r.declOf(name)
+	decl := declOf(r.call, name)
 	mv.Description, mv.Example = decl.Description, decl.Example
 	if mv.Secret {
 		mv.Hint = r.secretHint(name)
 	}
 	return mv
-}
-
-// declOf prefers the request's own declaration, then env, then collection.
-func (r *resolver) declOf(name string) collection.VarDecl {
-	if d, ok := r.call.Request.Vars[name]; ok {
-		return d
-	}
-	if r.call.Env != nil {
-		if d, ok := r.call.Env.Vars[name]; ok {
-			return d
-		}
-	}
-	return r.call.Collection.Vars[name]
 }
 
 func (r *resolver) secretHint(name string) string {

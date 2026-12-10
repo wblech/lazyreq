@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/wblech/lazyreq/internal/engine/envselect"
+	"github.com/wblech/lazyreq/internal/engine/prepare"
 	"github.com/wblech/lazyreq/internal/platform/collection"
 	"github.com/wblech/lazyreq/internal/platform/secretstore"
 	"github.com/wblech/lazyreq/internal/platform/statefile"
@@ -63,29 +64,28 @@ func (e *Engine) statusBlock(col *collection.Collection, st statefile.State) (st
 
 // statusVars renders one line per declared variable of col and env.
 func (e *Engine) statusVars(col *collection.Collection, env *collection.Environment) string {
-	view := varView{col: col, env: env, secrets: e.d.Secrets}
 	sets := []collection.Vars{col.Vars}
 	if env != nil {
 		sets = append(sets, env.Vars)
 	}
 	var b strings.Builder
 	for _, name := range sortedVarNames(sets...) {
-		state, err := view.resolve(name)
-		b.WriteString("\n  " + name + " = " + statusValue(state, err))
+		st, err := e.resolveStatus(col, env, &collection.Request{}, name)
+		b.WriteString("\n  " + name + " = " + statusValue(st, err))
 	}
 	return b.String()
 }
 
-func statusValue(s varState, err error) string {
+func statusValue(st prepare.VarStatus, err error) string {
 	switch {
 	case err != nil:
 		return "erro ao ler segredo: " + err.Error()
-	case !s.Found:
+	case !st.Set:
 		return "não definido"
-	case s.Secret:
+	case st.Secret:
 		return maskedValue
 	}
-	return s.Value
+	return st.Value
 }
 
 // UseEnv makes env the active environment of collectionName, or the global

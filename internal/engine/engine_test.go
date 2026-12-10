@@ -424,3 +424,27 @@ func TestSaveOverwritesAIFile(t *testing.T) {
 		}
 	}
 }
+
+// Get and Run must report the same variables as missing, including the
+// ones that only appear in the auth block (name of an apikey header).
+func TestGetAndRunAgreeOnMissing(t *testing.T) {
+	f := newFixture(t, false)
+	f.writeFile(t, "collection.yaml", "base_url: "+f.api.URL()+"/v1\nauth:\n  type: apikey\n  in: header\n  name: \"{{hdr}}\"\n  value: \"{{api_token}}\"\nvars:\n  api_token:\n    secret: true\n")
+	_, err := f.eng.Run(context.Background(), RunInput{Request: "aud/create-audience", Env: "staging"})
+	var miss *prepare.MissingVarsError
+	if !errors.As(err, &miss) {
+		t.Fatalf("err = %v", err)
+	}
+	text, err := f.eng.Get("aud/create-audience", "staging")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range miss.Vars {
+		if !strings.Contains(text, v.Name+" = FALTANDO") {
+			t.Fatalf("Run acusou %q faltando, Get não:\n%s", v.Name, text)
+		}
+	}
+	if got := strings.Count(text, "= FALTANDO"); got != len(miss.Vars) {
+		t.Fatalf("Get lista %d faltando, Run %d:\n%s", got, len(miss.Vars), text)
+	}
+}
