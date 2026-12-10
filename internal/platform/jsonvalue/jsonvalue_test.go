@@ -1,6 +1,7 @@
 package jsonvalue
 
 import (
+	"encoding/json"
 	"sort"
 	"strings"
 	"testing"
@@ -112,5 +113,21 @@ func TestUnmarshalJSON(t *testing.T) {
 	}
 	if got, ok := v.Get("a"); !ok || got.Kind != KindBool || !got.Bool {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestNumberHugeExponentRoundTrips(t *testing.T) {
+	in := `{"n":1e400}`
+	if got := mustMarshal(t, mustParse(t, in)); got != in {
+		t.Errorf("round trip = %s, want %s", got, in)
+	}
+}
+
+func TestMarshalRejectsNonJSONNumbers(t *testing.T) {
+	for _, n := range []string{"NaN", "+1", "Inf", "0x1p3", "01", "1 ", ""} {
+		v := Value{Kind: KindNumber, Number: json.Number(n)}
+		if _, err := v.MarshalJSON(); err == nil {
+			t.Errorf("MarshalJSON(%q) want error", n)
+		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"regexp"
 )
 
 // Parse decodes b into a Value, keeping key order and number text.
@@ -124,8 +125,12 @@ func (v Value) write(buf *bytes.Buffer) error {
 	return nil
 }
 
+// numberGrammar is the RFC 8259 number production; ParseFloat is not used
+// because it rejects 1e400 (valid JSON) and accepts NaN, Inf and +1 (invalid).
+var numberGrammar = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
+
 func writeNumber(buf *bytes.Buffer, n json.Number) error {
-	if _, err := n.Float64(); err != nil {
+	if !numberGrammar.MatchString(string(n)) {
 		return fmt.Errorf("número JSON inválido %q: esperado literal numérico como 1 ou 1.50", string(n))
 	}
 	buf.WriteString(string(n))
