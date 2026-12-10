@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/wblech/lazyreq/internal/platform/collection"
 	"github.com/wblech/lazyreq/internal/platform/jsonvalue"
@@ -53,17 +54,28 @@ func Build(src Source, in Input, known, secret Known) (*collection.Request, stri
 		return nil, "", err
 	}
 	refs := Refs(src.Template)
-	if src.Template.Auth != nil || anyMatch(refs, secret) {
-		return nil, "", fmt.Errorf("este request usa segredos fora da auth e não pode ser salvo pela IA")
+	id, err := requestID(in)
+	if err != nil {
+		return nil, "", err
 	}
-	id := in.ID
-	if id == "" {
-		id = textnorm.Slugify(in.Name)
+	if src.Template.Auth != nil {
+		return nil, "", fmt.Errorf("o request %q define a própria auth (override de auth), e a IA não pode salvar auth; use a auth da collection", id)
 	}
-	if id == "" {
-		return nil, "", fmt.Errorf("name %q não gera um id; informe id (ex.: listar-tags)", in.Name)
+	if anyMatch(refs, secret) {
+		return nil, "", fmt.Errorf("o request %q usa segredos fora da auth e não pode ser salvo pela IA", id)
 	}
 	return assemble(src, in, refs, known), id, nil
+}
+
+// requestID is the explicit id or the slug of the name.
+func requestID(in Input) (string, error) {
+	if in.ID != "" {
+		return in.ID, nil
+	}
+	if id := textnorm.Slugify(in.Name); id != "" {
+		return id, nil
+	}
+	return "", fmt.Errorf("name %q não gera um id; informe id (ex.: listar-tags)", in.Name)
 }
 
 func validate(src Source, in Input) error {
@@ -184,6 +196,10 @@ func mapValues(m map[string]string) []string {
 // exampleBody parses the masked body as JSON; anything else (or anything over
 // the limit, whose cut would be invalid JSON) is kept as truncated text.
 func exampleBody(body []byte) jsonvalue.Value {
+	if !utf8.Valid(body) {
+		// YAML cannot hold invalid UTF-8; same label as the report.
+		return jsonvalue.String(fmt.Sprintf("(binário, %d bytes)", len(body)))
+	}
 	text := textnorm.CutOnRune(string(body), maxExampleBytes)
 	if v, err := jsonvalue.Parse([]byte(text)); err == nil {
 		return v

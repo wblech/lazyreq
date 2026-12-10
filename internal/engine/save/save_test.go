@@ -64,13 +64,14 @@ func TestBuildRejectsSecretRefs(t *testing.T) {
 	src := source(func(s *Source) { s.Template.Headers = map[string]string{"X": "{{api_token}}"} })
 	secret := func(n string) bool { return n == "api_token" }
 	_, _, err := Build(src, input(), never, secret)
-	wantErr(t, err, "este request usa segredos fora da auth e não pode ser salvo pela IA")
+	wantErr(t, err, "o request \"listar-tags\" usa segredos fora da auth e não pode ser salvo pela IA")
 }
 
 func TestBuildRejectsAuth(t *testing.T) {
 	src := source(func(s *Source) { s.Template.Auth = &collection.Auth{Type: "bearer"} })
 	_, _, err := Build(src, input(), never, never)
-	wantErr(t, err, "segredos fora da auth")
+	wantErr(t, err, `o request "listar-tags" define a própria auth`)
+	wantErr(t, err, "a IA não pode salvar auth")
 }
 
 func TestBuildVarsFromOverrides(t *testing.T) {
@@ -116,5 +117,17 @@ func TestBuildExampleBodyParsedOrTruncated(t *testing.T) {
 	got := req.Examples[0].Body
 	if got.Kind != jsonvalue.KindString || len(got.Str) > 4096 || len(got.Str)%2 != 0 {
 		t.Fatalf("body = kind %v len %d", got.Kind, len(got.Str))
+	}
+}
+
+func TestBuildBinaryBodyBecomesLabel(t *testing.T) {
+	src := source(func(s *Source) { s.Body = []byte{0xff, 0xfe, 0x00, 0x01} })
+	req, _, err := Build(src, input(), never, never)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := req.Examples[0].Body
+	if got.Kind != jsonvalue.KindString || got.Str != "(binário, 4 bytes)" {
+		t.Fatalf("body = %+v", got)
 	}
 }
