@@ -52,10 +52,16 @@ func TestFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("perm arquivo = %v err=%v", info.Mode().Perm(), err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	dir, _ := os.Stat(filepath.Dir(path))
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("perm arquivo = %v", info.Mode().Perm())
+	}
+	dir, err := os.Stat(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if dir.Mode().Perm() != 0o700 {
 		t.Fatalf("perm dir = %v", dir.Mode().Perm())
 	}
@@ -100,5 +106,29 @@ func TestProbeKeyringError(t *testing.T) {
 	keyring.MockInitWithError(errors.New("no dbus"))
 	if err := ProbeKeyring(); err == nil {
 		t.Fatal("esperava erro")
+	}
+}
+
+func TestKeyringErrorsArePortugueseWithKey(t *testing.T) {
+	keyring.MockInitWithError(errors.New("no dbus"))
+	s := NewKeyring()
+	key := Key("global", "aud", "", "tok")
+	errs := map[string]error{
+		"Set":    s.Set(key, "SEGREDO"),
+		"Delete": s.Delete(key),
+		"Probe":  ProbeKeyring(),
+	}
+	_, _, errs["Get"] = s.Get(key)
+	for name, err := range errs {
+		if err == nil {
+			t.Fatalf("%s: esperava erro", name)
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "não foi possível") || !strings.Contains(msg, "no dbus") || strings.Contains(msg, "SEGREDO") {
+			t.Fatalf("%s: mensagem inesperada: %v", name, msg)
+		}
+	}
+	if !strings.Contains(errs["Set"].Error(), "global/aud/_/tok") {
+		t.Fatalf("Set sem a chave: %v", errs["Set"])
 	}
 }

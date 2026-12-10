@@ -76,7 +76,7 @@ func (f *File) load() (map[string]string, error) {
 		return map[string]string{}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("não foi possível ler o arquivo de segredos %q: %v", f.path, errors.Unwrap(err))
+		return nil, fmt.Errorf("não foi possível ler o arquivo de segredos %q: %v", f.path, rootCause(err))
 	}
 	values := map[string]string{}
 	if json.Unmarshal(raw, &values) != nil {
@@ -90,7 +90,7 @@ func (f *File) load() (map[string]string, error) {
 func (f *File) save(values map[string]string) error {
 	dir := filepath.Dir(f.path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("não foi possível criar o diretório de segredos %q (esperado: diretório gravável): %v", dir, errors.Unwrap(err))
+		return fmt.Errorf("não foi possível criar o diretório de segredos %q (esperado: diretório gravável): %v", dir, rootCause(err))
 	}
 	raw, err := json.Marshal(values)
 	if err != nil {
@@ -102,16 +102,39 @@ func (f *File) save(values map[string]string) error {
 func writeAtomic(dir, path string, raw []byte) error {
 	tmp, err := os.CreateTemp(dir, ".secrets-*")
 	if err != nil {
-		return fmt.Errorf("não foi possível criar arquivo temporário em %q (esperado: diretório gravável)", dir)
+		return fmt.Errorf("não foi possível criar arquivo temporário em %q (esperado: diretório gravável): %v", dir, rootCause(err))
 	}
 	defer os.Remove(tmp.Name())
-	_, werr := tmp.Write(raw)
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil || os.Chmod(tmp.Name(), 0o600) != nil {
-		return fmt.Errorf("não foi possível gravar o arquivo de segredos temporário para %q", path)
+	if err := fillTemp(tmp, raw); err != nil {
+		return fmt.Errorf("não foi possível gravar o arquivo de segredos temporário para %q: %v", path, rootCause(err))
 	}
-	if os.Rename(tmp.Name(), path) != nil {
-		return fmt.Errorf("não foi possível substituir o arquivo de segredos %q", path)
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("não foi possível substituir o arquivo de segredos %q: %v", path, rootCause(err))
 	}
 	return nil
+}
+
+// fillTemp writes, syncs and closes tmp with mode 0600.
+func fillTemp(tmp *os.File, raw []byte) error {
+	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(raw); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	return tmp.Close()
+}
+
+// rootCause returns the wrapped OS error, or err itself when nothing is wrapped.
+func rootCause(err error) error {
+	if inner := errors.Unwrap(err); inner != nil {
+		return inner
+	}
+	return err
 }

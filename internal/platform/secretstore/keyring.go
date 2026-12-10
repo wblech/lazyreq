@@ -2,6 +2,7 @@ package secretstore
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/zalando/go-keyring"
@@ -34,7 +35,7 @@ func (*Keyring) Get(key string) (string, bool, error) {
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, err
+		return "", false, keyringError("ler", key, err)
 	}
 	return v, true, nil
 }
@@ -43,7 +44,11 @@ func (*Keyring) Get(key string) (string, bool, error) {
 //
 //	err := NewKeyring().Set(key, "valor")
 func (*Keyring) Set(key, value string) error {
-	return keyring.Set(keyringService, keyringUser(key), value)
+	err := keyring.Set(keyringService, keyringUser(key), value)
+	if err != nil {
+		return keyringError("gravar", key, err)
+	}
+	return nil
 }
 
 // Delete removes the secret for key; a missing entry is not an error.
@@ -54,7 +59,15 @@ func (*Keyring) Delete(key string) error {
 	if errors.Is(err, keyring.ErrNotFound) {
 		return nil
 	}
-	return err
+	if err != nil {
+		return keyringError("remover", key, err)
+	}
+	return nil
+}
+
+// keyringError never includes the secret value, only the key and the cause.
+func keyringError(action, key string, cause error) error {
+	return fmt.Errorf("não foi possível %s %q no chaveiro do sistema (serviço %s): %v", action, keyringUser(key), keyringService, cause)
 }
 
 // ProbeKeyring reports whether the OS keychain is usable. Not-found counts as
@@ -66,5 +79,5 @@ func ProbeKeyring() error {
 	if err == nil || errors.Is(err, keyring.ErrNotFound) {
 		return nil
 	}
-	return err
+	return keyringError("consultar", probeUser, err)
 }
