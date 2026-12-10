@@ -6,6 +6,7 @@ import (
 	"net/url"
 
 	"github.com/wblech/lazyreq/internal/platform/collection"
+	"github.com/wblech/lazyreq/internal/platform/template"
 )
 
 // effectiveAuth picks the request auth over the collection's; "none" and an
@@ -27,9 +28,13 @@ func effectiveAuth(call Call) (*collection.Auth, error) {
 
 // renderAuth expands every template field of the auth block.
 func renderAuth(r *resolver, a *collection.Auth) collection.Auth {
+	token := r.render(a.Token, nil)
+	if a.Type == "bearer" && token == "" {
+		r.markEmpty(a.Token, "token")
+	}
 	return collection.Auth{
 		Type:     a.Type,
-		Token:    r.render(a.Token, nil),
+		Token:    token,
 		Username: r.render(a.Username, nil),
 		Password: r.render(a.Password, nil),
 		In:       a.In,
@@ -59,4 +64,21 @@ func applyAuth(a collection.Auth, req *http.Request, query url.Values) []string 
 		req.Header.Set(a.Name, a.Value)
 	}
 	return []string{a.Value}
+}
+
+// markEmpty reports an auth field that rendered to nothing as missing, the
+// same way an empty stored secret is: by the variables that came up empty or,
+// when the template has none, by the field name. Without it a bearer auth
+// would send "Authorization: Bearer " with no token.
+func (r *resolver) markEmpty(tpl, field string) {
+	names := []string{}
+	for _, name := range template.Refs(tpl) {
+		if v, _ := r.lookup(name); v == "" {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		names = []string{field}
+	}
+	r.note(names, nil)
 }
