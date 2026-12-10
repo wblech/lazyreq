@@ -52,7 +52,7 @@ func (e *ProtectedError) Error() string {
 	if e.RequestID == "" {
 		return fmt.Sprintf("environment %q protegido; escrita só pelo terminal", e.Env)
 	}
-	return fmt.Sprintf("environment %q protegido; rode `lazy run %s --env %s` no terminal", e.Env, e.RequestID, e.Env)
+	return fmt.Sprintf("environment %q protegido; rode `lazyreq run %s --env %s` no terminal", e.Env, e.RequestID, e.Env)
 }
 
 // SecretOverrideError means a call tried to override a secret variable.

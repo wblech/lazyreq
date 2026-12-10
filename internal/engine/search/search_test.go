@@ -115,7 +115,7 @@ func TestListEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, "nenhuma collection; crie uma em ~/.config/lazyreq/collections/<nome>/ ou rode lazy init") {
+	if !strings.Contains(got, "nenhuma collection; rode `lazyreq init` ou crie uma pasta em collections/<nome>/") {
 		t.Fatalf("got %q", got)
 	}
 }

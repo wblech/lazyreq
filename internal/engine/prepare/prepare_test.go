@@ -148,7 +148,7 @@ func TestEmptySecretIsMissing(t *testing.T) {
 	if v.Name != "api_token" || !v.Secret {
 		t.Fatalf("Vars[0] = %+v", v)
 	}
-	if !strings.Contains(v.Hint, "lazy secret set aud api_token") {
+	if !strings.Contains(v.Hint, "lazyreq secret set aud api_token") {
 		t.Errorf("Hint = %q", v.Hint)
 	}
 }
@@ -160,7 +160,7 @@ func TestEnvDeclaredSecretHintHasEnv(t *testing.T) {
 	r.Headers = map[string]string{"X-E": "{{env_only}}"}
 	_, err := prep(t, Call{Request: r, Env: env}, nil)
 	m := asErr[*MissingVarsError](t, err)
-	if !strings.Contains(m.Error(), "lazy secret set aud/staging env_only") {
+	if !strings.Contains(m.Error(), "lazyreq secret set aud/staging env_only") {
 		t.Errorf("Error() = %q", m.Error())
 	}
 }
@@ -309,7 +309,7 @@ func TestConfirmNeedsConfirmed(t *testing.T) {
 
 func TestConfirmMessageWithRequestID(t *testing.T) {
 	e := &ProtectedError{Env: "prod", Method: "POST", RequestID: "aud/r", Mode: collection.ProtectConfirm}
-	want := "environment \"prod\" protegido; rode `lazy run aud/r --env prod` no terminal"
+	want := "environment \"prod\" protegido; rode `lazyreq run aud/r --env prod` no terminal"
 	if e.Error() != want {
 		t.Errorf("Error() = %q", e.Error())
 	}

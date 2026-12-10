@@ -142,7 +142,7 @@ func (r *resolver) secretHint(name string) string {
 			target += "/" + r.call.Env.Name
 		}
 	}
-	return fmt.Sprintf("lazy secret set %s %s", target, name)
+	return fmt.Sprintf("lazyreq secret set %s %s", target, name)
 }
 
 // sortedKeys gives deterministic iteration over header, query and form maps.

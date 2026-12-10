@@ -37,7 +37,7 @@ func ListText(ws *collection.Workspace, name string) (string, error) {
 		return "", err
 	}
 	if len(cols) == 0 {
-		return "nenhuma collection; crie uma em ~/.config/lazyreq/collections/<nome>/ ou rode lazy init\n" + issuesText(ws), nil
+		return "nenhuma collection; rode `lazyreq init` ou crie uma pasta em collections/<nome>/\n" + issuesText(ws), nil
 	}
 	if countRequests(cols) == 0 {
 		return "nenhum request; crie arquivos em <collection>/requests/\n" + issuesText(ws), nil
