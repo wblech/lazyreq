@@ -72,6 +72,24 @@ func TestRunPromptsMissing(t *testing.T) {
 	if code != 0 || !strings.Contains(h.term.out.String(), "201") {
 		t.Fatalf("code=%d out=%q err=%q", code, h.term.out.String(), h.term.err.String())
 	}
+	if !strings.Contains(h.term.err.String(), "campaign_id (ID de uma campanha existente, ex: 42): ") {
+		t.Fatalf("prompt deveria ir para Err: %q", h.term.err.String())
+	}
+	if strings.Contains(h.term.out.String(), "campaign_id (") {
+		t.Fatalf("prompt vazou para stdout: %q", h.term.out.String())
+	}
+}
+
+func TestRunMissingEmptyAnswerAborts(t *testing.T) {
+	for _, input := range []string{"\n", ""} {
+		h := newHarness(t, true)
+		h.setToken(t)
+		h.term.in.WriteString(input)
+		code := Execute(h.deps, []string{"run", "aud/create-audience", "--env", "staging"})
+		if code != 1 || h.api.Hits() != 0 || !strings.Contains(h.term.err.String(), `"campaign_id"`) {
+			t.Fatalf("entrada %q: code=%d hits=%d err=%q", input, code, h.api.Hits(), h.term.err.String())
+		}
+	}
 }
 
 func TestRunMissingNoTTY(t *testing.T) {
@@ -103,6 +121,9 @@ func TestRunConfirmProtected(t *testing.T) {
 	no.setToken(t)
 	if code := Execute(no.deps, args); code != 1 || no.api.Hits() != 0 {
 		t.Fatalf("negado: code=%d hits=%d", code, no.api.Hits())
+	}
+	if !strings.Contains(no.term.err.String(), "execução cancelada") {
+		t.Fatalf("esperava mensagem de cancelamento: %q", no.term.err.String())
 	}
 }
 

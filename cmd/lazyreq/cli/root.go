@@ -3,10 +3,12 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -26,6 +28,9 @@ type Deps struct {
 	ExecClaude func(args ...string) error
 	Executable func() (string, error)
 	ServeMCP   func(ctx context.Context) error
+
+	// lines is the single buffered reader over In, shared by every prompt.
+	lines *bufio.Reader
 }
 
 // exitError carries an exit code out of a command; a nil err means the
@@ -45,6 +50,7 @@ func usageError(format string, args ...any) error {
 // 2 wrong usage (bad arguments, unknown command or client).
 // Example: os.Exit(cli.Execute(deps, os.Args[1:])).
 func Execute(d Deps, args []string) int {
+	d.lines = sharedReader(d.In)
 	root := newRoot(d)
 	root.SetArgs(args)
 	err := root.ExecuteContext(context.Background())
@@ -92,3 +98,15 @@ func failing(fn func(cmd *cobra.Command, args []string) error) func(*cobra.Comma
 // showHelp makes a command group print its help; with NoArgs, an unknown
 // subcommand becomes a usage error (exit 2) instead of silent help.
 func showHelp(cmd *cobra.Command, _ []string) error { return cmd.Help() }
+
+// sharedReader reuses in when it is already a *bufio.Reader, so the caller's
+// own prompts (Confirm) and ours never fight over buffered input.
+func sharedReader(in io.Reader) *bufio.Reader {
+	if r, ok := in.(*bufio.Reader); ok {
+		return r
+	}
+	if in == nil {
+		in = strings.NewReader("")
+	}
+	return bufio.NewReader(in)
+}

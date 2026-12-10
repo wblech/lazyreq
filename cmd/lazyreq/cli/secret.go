@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"fmt"
 	"io"
 	"strings"
@@ -60,7 +59,7 @@ func readSecretValue(d Deps) (string, error) {
 		fmt.Fprint(d.Err, "valor do segredo (sem eco): ")
 		return d.ReadSecret()
 	}
-	line, err := bufio.NewReader(d.In).ReadString('\n')
+	line, err := d.lines.ReadString('\n')
 	if err != nil && err != io.EOF {
 		return "", fmt.Errorf("lendo o segredo da entrada padrão: %w", err)
 	}
