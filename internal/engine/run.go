@@ -15,8 +15,10 @@ import (
 	"github.com/wblech/lazyreq/internal/platform/mask"
 )
 
-// RunInput is one stored-request execution. FromCLI lifts the AI-origin
-// restrictions: only a human at the terminal sets it.
+// RunInput is one stored-request execution. FromCLI lifts the AI restrictions
+// (origin ai checks and input checks): only a human at the terminal sets it.
+//
+//	in := engine.RunInput{Request: "aud/create", Env: "staging", Vars: map[string]string{"id": "42"}}
 type RunInput struct {
 	Request, Env       string
 	Vars               map[string]string
@@ -27,6 +29,8 @@ type RunInput struct {
 
 // RawInput is an ad-hoc request relative to the collection base_url. It
 // always runs under the AI restrictions.
+//
+//	in := engine.RawInput{Collection: "aud", Method: "GET", Path: "/ping"}
 type RawInput struct {
 	Collection, Method, Path, Env string
 	Headers, Query, Vars          map[string]string
@@ -35,6 +39,8 @@ type RawInput struct {
 }
 
 // RunOutput is the masked report of an execution and its run_id.
+//
+//	out.Text // "GET /ping → 200 OK ...\nrun_id: r_7f3a"; out.RunID == "r_7f3a"
 type RunOutput struct {
 	Text, RunID string
 	Status      int
@@ -58,7 +64,7 @@ func (e *Engine) Run(ctx context.Context, in RunInput) (*RunOutput, error) {
 	}
 	call := prepare.Call{
 		Collection: col, Request: req, Env: env, Overrides: in.Vars, BodyPatch: in.BodyPatch,
-		FromAI: !in.FromCLI && req.Origin == "ai", Confirmed: in.Confirmed,
+		FromAI: !in.FromCLI && req.Origin == "ai", AIInputs: !in.FromCLI, Confirmed: in.Confirmed,
 	}
 	return e.execute(ctx, call, in.Verbose)
 }
@@ -83,7 +89,7 @@ func (e *Engine) RunRaw(ctx context.Context, in RawInput) (*RunOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	call := prepare.Call{Collection: col, Request: req, Env: env, Overrides: in.Vars, FromAI: true}
+	call := prepare.Call{Collection: col, Request: req, Env: env, Overrides: in.Vars, FromAI: true, AIInputs: true}
 	return e.execute(ctx, call, in.Verbose)
 }
 
@@ -111,7 +117,14 @@ func rawBody(v *jsonvalue.Value) (*collection.Body, error) {
 		text := v.Str
 		return &collection.Body{Text: &text}, nil
 	}
-	return nil, fmt.Errorf("body inválido: esperado objeto, array ou string JSON")
+	return nil, fmt.Errorf("body inválido (recebi %s): esperado objeto, array ou string JSON", kindName(v.Kind))
+}
+
+func kindName(k jsonvalue.Kind) string {
+	names := map[jsonvalue.Kind]string{
+		jsonvalue.KindNull: "null", jsonvalue.KindBool: "booleano", jsonvalue.KindNumber: "número",
+	}
+	return names[k]
 }
 
 // execute prepares, sends and reports. Every error after Prepare succeeds is

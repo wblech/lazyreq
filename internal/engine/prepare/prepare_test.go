@@ -443,9 +443,9 @@ func TestHostLockHostilePathsStayOnBase(t *testing.T) {
 // forced through it today; the guard is exercised directly as defense in depth.
 func TestCheckHostGuard(t *testing.T) {
 	evil, _ := url.Parse("https://evil.test/x")
-	asErr[*HostMismatchError](t, checkHost("https://api.test/v1", evil))
+	asErr[*HostMismatchError](t, checkHost("https://api.test/v1", "/x", evil))
 	other, _ := url.Parse("http://api.test/x")
-	if err := checkHost("https://api.test", other); err == nil {
+	if err := checkHost("https://api.test", "/x", other); err == nil {
 		t.Error("esquema diferente deveria falhar")
 	}
 }
@@ -536,4 +536,25 @@ func TestLowercaseMethodIsProtected(t *testing.T) {
 	r.Method = "post"
 	_, err := prep(t, Call{Request: r, Env: env}, nil)
 	asErr[*ProtectedError](t, err)
+}
+
+func TestAIInputsPatchRefusedOnHumanTemplate(t *testing.T) {
+	patch := jsonvalue.Object(jsonvalue.Member{Key: "k", Value: jsonvalue.String("{{api_token}}")})
+	c := Call{Request: getReq("/x"), AIInputs: true, BodyPatch: &patch}
+	_, err := prep(t, c, nil)
+	e := asErr[*SecretNotAllowedError](t, err)
+	if e.Where != "body_patch" {
+		t.Errorf("Where = %q", e.Where)
+	}
+	c.AIInputs = false
+	if _, err := prep(t, c, nil); err != nil {
+		t.Errorf("sem AIInputs a patch é permitida: %v", err)
+	}
+}
+
+func TestBadURLErrorUsesTemplatePath(t *testing.T) {
+	err := checkHost("::bad", "/{{x}}", &url.URL{Path: "/SECRET"})
+	if e := asErr[*BadURLError](t, err); e.Path != "/{{x}}" {
+		t.Errorf("Path = %q", e.Path)
+	}
 }

@@ -1,7 +1,15 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/wblech/lazyreq/internal/engine/save"
 	"github.com/wblech/lazyreq/internal/platform/collection"
@@ -44,11 +52,32 @@ func (e *Engine) buildSaved(src save.Source, in SaveInput) (*collection.Collecti
 	return col, req, id, refuseHumanFile(col, id)
 }
 
-// refuseHumanFile blocks overwriting a request that was not written by the AI.
+// refuseHumanFile checks the id shape and the target FILE on disk: only a
+// missing file or a readable origin-ai file may be written. A file that does
+// not decode counts as human-owned, so broken YAML is never overwritten.
 func refuseHumanFile(col *collection.Collection, id string) error {
-	existing, ok := col.Requests[col.Name+"/"+id]
-	if ok && existing.Origin != "ai" {
-		return fmt.Errorf("já existe \"%s/%s\" escrito por humano; escolha outro id", col.Name, id)
+	if err := checkSaveID(id); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filepath.Join(col.Dir, "requests", filepath.FromSlash(id)+".yaml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	var existing collection.Request
+	if err != nil || yaml.Unmarshal(data, &existing) != nil || existing.Origin != "ai" {
+		return fmt.Errorf("já existe \"%s/%s\" escrito por humano (ou ilegível); escolha outro id", col.Name, id)
+	}
+	return nil
+}
+
+// checkSaveID rejects ids that are not already in clean relative form, so
+// "./x" or "a/../x" cannot dodge the human-file check.
+func checkSaveID(id string) error {
+	clean := path.Clean(id)
+	for _, seg := range strings.Split(id, "/") {
+		if seg == "." || seg == ".." || seg == "" || clean != id {
+			return fmt.Errorf("id inválido %q: esperado <pasta>/<nome> sem \".\", \"..\" nem barras duplicadas (ex.: listar-tags)", id)
+		}
 	}
 	return nil
 }
@@ -56,17 +85,19 @@ func refuseHumanFile(col *collection.Collection, id string) error {
 // declaredIn reports variables declared in the collection or any of its
 // environments; with secretOnly, only secret declarations count.
 func declaredIn(col *collection.Collection, secretOnly bool) save.Known {
-	return func(name string) bool {
-		if matchesDecl(col.Vars, name, secretOnly) {
+	return func(name string) bool { return declaredAnywhere(col, name, secretOnly) }
+}
+
+func declaredAnywhere(col *collection.Collection, name string, secretOnly bool) bool {
+	if matchesDecl(col.Vars, name, secretOnly) {
+		return true
+	}
+	for _, env := range col.Envs {
+		if matchesDecl(env.Vars, name, secretOnly) {
 			return true
 		}
-		for _, env := range col.Envs {
-			if matchesDecl(env.Vars, name, secretOnly) {
-				return true
-			}
-		}
-		return false
 	}
+	return false
 }
 
 func matchesDecl(vars collection.Vars, name string, secretOnly bool) bool {

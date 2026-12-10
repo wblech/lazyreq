@@ -30,6 +30,8 @@ type Source struct {
 }
 
 // Input is what the AI supplies when saving: names, tags and per-var docs.
+//
+//	in := save.Input{Collection: "aud", Name: "Listar tags", Description: "Lista tags."}
 type Input struct {
 	Collection, Name, Description, ID string
 	Tags                              []string
@@ -38,6 +40,8 @@ type Input struct {
 
 // Known reports whether a variable name satisfies some condition (declared
 // in the collection or in any of its environments).
+//
+//	var known save.Known = func(name string) bool { return name == "tenant" }
 type Known func(name string) bool
 
 // Build validates src and in and returns the request to persist plus its id.

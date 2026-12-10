@@ -12,6 +12,8 @@ import (
 const maxRuns = 50
 
 // RunRecord is one remembered execution.
+//
+//	rec := engine.RunRecord{ID: "r_7f3a", Source: src}
 type RunRecord struct {
 	ID     string
 	Source save.Source

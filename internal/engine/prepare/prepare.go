@@ -23,7 +23,8 @@ type Call struct {
 	Env        *collection.Environment // may be nil
 	Overrides  map[string]string       // literal values, never rendered
 	BodyPatch  *jsonvalue.Value        // merge patch over Body.JSON
-	FromAI     bool
+	FromAI     bool                    // the request template is AI-written: check every field and auth
+	AIInputs   bool                    // the call inputs (body patch, overrides) come from the AI
 	Confirmed  bool
 }
 

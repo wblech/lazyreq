@@ -79,7 +79,7 @@ func (e *Engine) statusVars(col *collection.Collection, env *collection.Environm
 func statusValue(s varState, err error) string {
 	switch {
 	case err != nil:
-		return "erro ao ler segredo"
+		return "erro ao ler segredo: " + err.Error()
 	case !s.Found:
 		return "não definido"
 	case s.Secret:

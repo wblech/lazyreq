@@ -12,19 +12,34 @@ type aiField struct {
 
 // checkAISecrets refuses secrets in anything the AI controls. The collection
 // auth block is the only door for secrets, so it is not inspected here.
+// FromAI means the template itself is AI-written (every field is checked);
+// AIInputs means only the call inputs (body patch, overrides) came from the AI.
 func checkAISecrets(call Call) error {
-	if !call.FromAI {
-		return nil
-	}
-	if call.Request.Auth != nil {
+	if call.FromAI && call.Request.Auth != nil {
 		return &SecretNotAllowedError{Name: "auth", Where: "auth"}
 	}
-	for _, f := range aiFields(call) {
+	var fields []aiField
+	switch {
+	case call.FromAI:
+		fields = aiFields(call)
+	case call.AIInputs:
+		fields = inputFields(call)
+	}
+	for _, f := range fields {
 		if name, ok := firstSecret(call, f.refs); ok {
 			return &SecretNotAllowedError{Name: name, Where: f.where}
 		}
 	}
 	return nil
+}
+
+// inputFields are the call inputs the AI supplies, whatever the template's origin.
+func inputFields(call Call) []aiField {
+	fields := mapFields("override", call.Overrides)
+	if call.BodyPatch != nil {
+		fields = append(fields, aiField{"body_patch", template.RefsValue(*call.BodyPatch)})
+	}
+	return fields
 }
 
 func firstSecret(call Call, refs []string) (string, bool) {

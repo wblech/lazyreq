@@ -379,3 +379,48 @@ func TestRunLogEvictsOldest(t *testing.T) {
 		t.Fatal("a execução mais antiga deveria ter saído")
 	}
 }
+
+func TestRunHumanRequestPatchSecretRefused(t *testing.T) {
+	f := newFixture(t, true)
+	patch, _ := jsonvalue.Parse([]byte(`{"name":"{{api_token}}"}`))
+	in := RunInput{Request: "aud/create-audience", Env: "staging", Vars: map[string]string{"campaign_id": "42"}, BodyPatch: &patch}
+	_, err := f.eng.Run(context.Background(), in)
+	var denied *prepare.SecretNotAllowedError
+	if !errors.As(err, &denied) || denied.Where != "body_patch" {
+		t.Fatalf("err = %v", err)
+	}
+	in.FromCLI = true
+	if _, err := f.eng.Run(context.Background(), in); err != nil {
+		t.Fatalf("FromCLI deveria permitir: %v", err)
+	}
+}
+
+func TestSaveRefusesDirtyIDs(t *testing.T) {
+	f := newFixture(t, true)
+	out := f.runCreate(t)
+	for _, id := range []string{"./create-audience", "x/../create-audience", "../up", "a//b"} {
+		_, err := f.eng.Save(out.RunID, SaveInput{Collection: "aud", Name: "x", Description: "y", ID: id})
+		if err == nil || !strings.Contains(err.Error(), "id inválido") {
+			t.Fatalf("id %q: err = %v", id, err)
+		}
+	}
+}
+
+func TestSaveRefusesBrokenYAMLTarget(t *testing.T) {
+	f := newFixture(t, true)
+	f.writeFile(t, "requests/quebrado.yaml", "name: [unclosed\n")
+	_, err := f.eng.Save(f.rawTags(t).RunID, SaveInput{Collection: "aud", Name: "x", Description: "y", ID: "quebrado"})
+	if err == nil || !strings.Contains(err.Error(), "escrito por humano") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestSaveOverwritesAIFile(t *testing.T) {
+	f := newFixture(t, true)
+	in := SaveInput{Collection: "aud", Name: "Listar tags", Description: "Lista."}
+	for i := 0; i < 2; i++ {
+		if _, err := f.eng.Save(f.rawTags(t).RunID, in); err != nil {
+			t.Fatalf("salvar %d: %v", i, err)
+		}
+	}
+}

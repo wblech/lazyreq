@@ -48,7 +48,7 @@ func assemble(call Call, base string, tpl *collection.Request, out rendered, use
 	if err != nil {
 		return nil, bad
 	}
-	if err := checkHost(base, req.URL); err != nil {
+	if err := checkHost(base, tpl.Path, req.URL); err != nil {
 		return nil, err
 	}
 	secrets := fillRequest(req, out)
@@ -80,10 +80,10 @@ func fillRequest(req *http.Request, out rendered) []string {
 }
 
 // checkHost enforces that the final URL keeps the base_url scheme and host:port.
-func checkHost(base string, final *url.URL) error {
+func checkHost(base, tplPath string, final *url.URL) error {
 	b, err := url.Parse(base)
 	if err != nil {
-		return &BadURLError{Base: base, Path: final.Path}
+		return &BadURLError{Base: base, Path: tplPath}
 	}
 	if b.Scheme == final.Scheme && b.Host == final.Host {
 		return nil
